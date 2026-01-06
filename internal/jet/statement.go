@@ -3,8 +3,9 @@ package jet
 import (
 	"context"
 	"database/sql"
-	"github.com/go-jet/jet/v2/qrm"
 	"time"
+
+	"github.com/go-jet/jet/v2/qrm"
 )
 
 // Statement is a common interface for all SQL statements, including SELECT, SELECT_JSON_ARR, SELECT_JSON_OBJ, INSERT,
@@ -142,6 +143,34 @@ func QueryWithLogging(
 	})
 
 	return err
+}
+
+// ExecWithLogging executes a statement using the provided exec function and logs the execution.
+// Returns the number of rows affected and any error.
+func ExecWithLogging(
+	ctx context.Context,
+	stmt Statement,
+	execFunc func(query string, args []interface{}) (int64, error),
+) (int64, error) {
+	query, args := stmt.Sql()
+
+	callLogger(ctx, stmt)
+
+	var rowsAffected int64
+	var err error
+
+	duration := duration(func() {
+		rowsAffected, err = execFunc(query, args)
+	})
+
+	callQueryLoggerFunc(ctx, QueryInfo{
+		Statement:     stmt,
+		RowsProcessed: rowsAffected,
+		Duration:      duration,
+		Err:           err,
+	})
+
+	return rowsAffected, err
 }
 
 func (s *statementInterfaceImpl) Exec(db qrm.Executable) (res sql.Result, err error) {
