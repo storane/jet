@@ -29,7 +29,7 @@ ORDER BY "Album"."AlbumId" ASC;
 `)
 	var dest []model.Album
 
-	err := stmt.Query(db, &dest)
+	err := query(stmt, &dest)
 
 	require.NoError(t, err)
 	require.Equal(t, len(dest), 347)
@@ -108,7 +108,7 @@ ORDER BY "Artist"."ArtistId", "Album"."AlbumId", "Track"."TrackId";
 		}
 	}
 
-	err := stmt.Query(db, &dest)
+	err := query(stmt, &dest)
 	require.NoError(t, err)
 
 	testutils.AssertJSON(t, dest, `
@@ -552,7 +552,7 @@ FROM (
 		} `alias:"artist4.*"`
 	}
 
-	err := mainQuery.Query(db, &dest)
+	err := query(mainQuery, &dest)
 	require.NoError(t, err)
 
 	// Artist1
@@ -635,7 +635,7 @@ ORDER BY "Track"."GenreId";
 
 	var dest []GenreInfo
 
-	err := stmt.Query(db, &dest)
+	err := query(stmt, &dest)
 	require.NoError(t, err)
 
 	expectedSQL := `
@@ -690,7 +690,7 @@ FROM (
 	type GenreInformation GenreInfo
 	var newDest []GenreInformation
 
-	err = mainStmt.Query(db, &newDest)
+	err = query(mainStmt, &newDest)
 	require.NoError(t, err)
 	testutils.AssertJSON(t, dest, expectedSQL)
 }
@@ -730,7 +730,7 @@ FROM chinook."Employee"
 ORDER BY "Employee"."EmployeeId";
 `)
 
-	err := stmt.Query(db, &dest)
+	err := query(stmt, &dest)
 
 	require.NoError(t, err)
 	require.Equal(t, len(dest), 8)
@@ -834,7 +834,7 @@ func TestMultipleNestedAliasedSlices(t *testing.T) {
 		}
 	}
 
-	err := stmt.Query(db, &dest)
+	err := query(stmt, &dest)
 	require.NoError(t, err)
 	testutils.AssertJSON(t, dest, testMultipleNestedAliasedSlices)
 }
@@ -872,7 +872,7 @@ ORDER BY "Album.AlbumId";
 
 	dest := []model.Album{}
 
-	err := stmt.Query(db, &dest)
+	err := query(stmt, &dest)
 
 	require.NoError(t, err)
 
@@ -978,7 +978,7 @@ ORDER BY "first10Artist"."Artist.ArtistId";
 		Album []model.Album
 	}
 
-	err := stmt.Query(db, &dest)
+	err := query(stmt, &dest)
 	require.NoError(t, err)
 	require.Len(t, dest, 8)
 }
@@ -1046,7 +1046,7 @@ ORDER BY "first10Artist"."Artist.ArtistId";
 		Album []model.Album
 	}
 
-	err := stmt.Query(db, &dest)
+	err := query(stmt, &dest)
 	require.NoError(t, err)
 
 	require.Len(t, dest, 2)
@@ -1074,7 +1074,7 @@ WHERE "Artist"."ArtistId" = 11;
 
 	var artist model.Artist
 
-	err := stmt.Query(db, &artist)
+	err := query(stmt, &artist)
 	require.NoError(t, err)
 
 	testutils.AssertJSON(t, artist, `
@@ -1114,7 +1114,7 @@ LIMIT $1;
 `)
 
 		var albums []model.Album
-		err := stmt.Query(db, &albums)
+		err := query(stmt, &albums)
 		require.NoError(t, err)
 
 		testutils.AssertJSON(t, albums, `
@@ -1154,7 +1154,7 @@ LIMIT $1;
 `)
 
 		var albums []model.Album
-		err := stmt.Query(db, &albums)
+		err := query(stmt, &albums)
 		require.NoError(t, err)
 		testutils.AssertJSON(t, albums, `
 [
@@ -1210,7 +1210,7 @@ LIMIT $1;
 `)
 
 		var albums []model.Album
-		err := stmt.Query(db, &albums)
+		err := query(stmt, &albums)
 		require.NoError(t, err)
 		testutils.AssertJSON(t, albums, `
 [
@@ -1249,7 +1249,7 @@ LIMIT $1;
 `)
 
 		var albums []model.Album
-		err := stmt.Query(db, &albums)
+		err := query(stmt, &albums)
 		require.NoError(t, err)
 		testutils.AssertJSON(t, albums, `
 [
@@ -1336,7 +1336,7 @@ GROUP BY "Invoice"."Total";
 		Mode1                  string
 	}
 
-	err := stmt.Query(db, &dest)
+	err := query(stmt, &dest)
 
 	require.NoError(t, err)
 	testutils.AssertJSON(t, dest, `

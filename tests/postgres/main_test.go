@@ -5,21 +5,21 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"github.com/go-jet/jet/v2/qrm"
-	"github.com/go-jet/jet/v2/stmtcache"
-	"github.com/go-jet/jet/v2/tests/internal/utils/repo"
-	"github.com/jackc/pgx/v5/stdlib"
 	"os"
 	"runtime"
 	"testing"
 
 	"github.com/go-jet/jet/v2/postgres"
+	"github.com/go-jet/jet/v2/qrm"
+	"github.com/go-jet/jet/v2/stmtcache"
 	"github.com/go-jet/jet/v2/tests/dbconfig"
+	"github.com/go-jet/jet/v2/tests/internal/utils/repo"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	_ "github.com/jackc/pgx/v5/stdlib"
 	_ "github.com/lib/pq"
 	"github.com/pkg/profile"
 	"github.com/stretchr/testify/require"
-
-	_ "github.com/jackc/pgx/v5/stdlib"
 )
 
 var ctx = context.Background()
@@ -53,34 +53,78 @@ func TestMain(m *testing.M) {
 
 	qrm.GlobalConfig.StrictScan = true
 
-	for _, driverName := range []string{"postgres"} {
+	// Open database/sql connection that stays open for both test runs
+	sqlDB, err := sql.Open("postgres", getConnectionString())
+	if err != nil {
+		fmt.Println(err.Error())
+		panic("Failed to connect to test db")
+	}
+	db = stmtcache.New(sqlDB).SetCaching(withStatementCaching)
+	defer func(db *stmtcache.DB) {
+		err := db.Close()
+		if err != nil {
+			fmt.Printf("ERROR: Failed to close db connection, %v", err)
+		}
+	}(db)
 
-		fmt.Printf("\nRunning postgres tests for driver: %s, caching enabled: %t \n", driverName, withStatementCaching)
+	// Run with database/sql driver
+	fmt.Printf("\nRunning postgres tests for driver: database/sql, caching enabled: %t \n", withStatementCaching)
+	testDB = NewSqlTestDB(db)
 
-		func() {
-			sqlDB, err := sql.Open(driverName, getConnectionString())
-			if err != nil {
-				fmt.Println(err.Error())
-				panic("Failed to connect to test db")
-			}
-			db = stmtcache.New(sqlDB).SetCaching(withStatementCaching)
-			defer func(db *stmtcache.DB) {
-				err := db.Close()
-				if err != nil {
-					fmt.Printf("ERROR: Failed to close db connection, %v", err)
-				}
-			}(db)
-
-			for i := 0; i < runCount(withStatementCaching); i++ {
-				ret := m.Run()
-				if ret != 0 {
-					fmt.Printf("\nFAIL: Running postgres tests failed for driver: %s, caching enabled: %t \n", driverName, withStatementCaching)
-					os.Exit(ret)
-				}
-			}
-		}()
+	for i := 0; i < runCount(withStatementCaching); i++ {
+		ret := m.Run()
+		if ret != 0 {
+			fmt.Printf("\nFAIL: Running postgres tests failed for driver: database/sql, caching enabled: %t \n", withStatementCaching)
+			os.Exit(ret)
+		}
 	}
 
+	// Run with pgx v5 driver (native, not through database/sql)
+	if os.Getenv("JET_TESTS_SKIP_PGX") != "true" {
+		fmt.Printf("\nRunning postgres tests for driver: pgx/v5 (native) \n")
+
+		config, err := pgxpool.ParseConfig(getConnectionString())
+		if err != nil {
+			fmt.Println(err.Error())
+			panic("Failed to parse pgx connection string")
+		}
+
+		// Register custom types after connection is established
+		config.AfterConnect = func(ctx context.Context, conn *pgx.Conn) error {
+			// Load custom types from the database (like enums)
+			dataTypeNames := []string{
+				"dvds.mpaa_rating",
+				"test_sample.mood",
+				"tsvector", // full text search
+			}
+
+			for _, typeName := range dataTypeNames {
+				dataType, err := conn.LoadType(ctx, typeName)
+				if err != nil {
+					// Type might not exist in all test databases, skip if not found
+					continue
+				}
+				conn.TypeMap().RegisterType(dataType)
+			}
+			return nil
+		}
+
+		pool, err := pgxpool.NewWithConfig(ctx, config)
+		if err != nil {
+			fmt.Println(err.Error())
+			panic("Failed to connect to test db with pgx")
+		}
+		defer pool.Close()
+
+		// Set global testDB to pgx pool
+		testDB = NewPgxPoolTestDB(pool)
+
+		ret := m.Run()
+		if ret != 0 {
+			fmt.Printf("\nFAIL: Running postgres tests failed for driver: pgx/v5 (native) \n")
+			os.Exit(ret)
+		}
+	}
 }
 
 func runCount(stmtCaching bool) int {
@@ -177,10 +221,12 @@ func skipForPgxDriver(t *testing.T) {
 }
 
 func isPgxDriver() bool {
-	switch db.Driver().(type) {
-	case *stdlib.Driver:
+	if testDB == nil {
+		return false
+	}
+	switch testDB.(type) {
+	case *PgxConnTestDB, *PgxPoolTestDB:
 		return true
 	}
-
 	return false
 }

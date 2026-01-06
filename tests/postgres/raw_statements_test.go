@@ -32,7 +32,7 @@ func TestRawStatementSelect(t *testing.T) {
 		WHERE actor.actor_id = 2;
 `)
 	var actor model.Actor
-	err := stmt.Query(db, &actor)
+	err := query(stmt, &actor)
 	require.NoError(t, err)
 	require.Equal(t, actor.FirstName, "Nick")
 }
@@ -74,7 +74,7 @@ func TestRawStatementSelectWithArguments(t *testing.T) {
 `)
 
 	var actor []model.Actor
-	err := stmt.Query(db, &actor)
+	err := query(stmt, &actor)
 	require.NoError(t, err)
 
 	testutils.AssertDeepEqual(t, actor[1], model.Actor{

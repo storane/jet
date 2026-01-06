@@ -247,7 +247,7 @@ OFFSET $4;
 			Rentals []model.Rental `json_column:"Rentals"`
 		}
 
-		err := stmt.Query(db, &dest2)
+		err := query(stmt, &dest2)
 		require.NoError(t, err)
 		testutils.AssertJsonEqual(t, dest, dest2)
 
@@ -257,7 +257,7 @@ OFFSET $4;
 			Rentals *[]model.Rental `json_column:"rentals"`
 		}
 
-		err = stmt.Query(db, &dest3)
+		err = query(stmt, &dest3)
 		require.NoError(t, err)
 		testutils.AssertJsonEqual(t, dest, dest3)
 
@@ -267,7 +267,7 @@ OFFSET $4;
 			Rentals []*model.Rental `json_column:"rentals"`
 		}
 
-		err = stmt.Query(db, &dest4)
+		err = query(stmt, &dest4)
 		require.NoError(t, err)
 		testutils.AssertJsonEqual(t, dest, dest4)
 	})
@@ -694,7 +694,7 @@ UNION ALL
 		model.Actor `json_column:"json"`
 	}
 
-	err := stmt.Query(db, &dest)
+	err := query(stmt, &dest)
 	require.NoError(t, err)
 	testutils.AssertJSON(t, dest, `
 [
@@ -817,7 +817,7 @@ SELECT (
 		RawJson []byte
 	}
 
-	err := stmt.Query(db, &dest)
+	err := query(stmt, &dest)
 	require.NoError(t, err)
 
 	if sourceIsCockroachDB() {

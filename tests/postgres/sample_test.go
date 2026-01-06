@@ -28,7 +28,7 @@ func TestExactDecimals(t *testing.T) {
 	}
 
 	t.Run("should query decimal", func(t *testing.T) {
-		query := SELECT(
+		stmt := SELECT(
 			Floats.AllColumns,
 		).FROM(
 			Floats,
@@ -36,7 +36,7 @@ func TestExactDecimals(t *testing.T) {
 
 		var result floats
 
-		err := query.Query(db, &result)
+		err := query(stmt, &result)
 		require.NoError(t, err)
 
 		require.Equal(t, "1.11111111111111111111", result.Decimal.String())
@@ -98,7 +98,7 @@ RETURNING floats.decimal_ptr AS "floats.decimal_ptr",
 `)
 
 		var result floats
-		err := insertQuery.Query(db, &result)
+		err := query(insertQuery, &result)
 		require.NoError(t, err)
 
 		// exact decimal
@@ -122,7 +122,7 @@ RETURNING floats.decimal_ptr AS "floats.decimal_ptr",
 }
 
 func TestUUIDComplex(t *testing.T) {
-	query := SELECT(
+	stmt := SELECT(
 		Person.AllColumns,
 		PersonPhone.AllColumns,
 	).FROM(
@@ -141,7 +141,7 @@ func TestUUIDComplex(t *testing.T) {
 			}
 		}
 
-		err := query.Query(db, &dest)
+		err := query(stmt, &dest)
 
 		require.NoError(t, err)
 		require.Equal(t, len(dest), 2)
@@ -186,7 +186,7 @@ func TestUUIDComplex(t *testing.T) {
 	t.Run("single struct", func(t *testing.T) {
 		uuid, err := uuid.Parse("b68dbff6-a87d-11e9-a7f2-98ded00c39c8")
 		require.NoError(t, err)
-		singleQuery := query.WHERE(Person.PersonID.EQ(UUID(uuid)))
+		singleQuery := stmt.WHERE(Person.PersonID.EQ(UUID(uuid)))
 
 		var dest struct {
 			model.Person
@@ -194,7 +194,7 @@ func TestUUIDComplex(t *testing.T) {
 				model.PersonPhone
 			}
 		}
-		err = singleQuery.Query(db, &dest)
+		err = query(singleQuery, &dest)
 		require.NoError(t, err)
 
 		testutils.AssertJSON(t, dest, `
@@ -217,7 +217,7 @@ func TestUUIDComplex(t *testing.T) {
 	]
 }
 `)
-		requireLogged(t, query)
+		requireLogged(t, stmt)
 	})
 
 	var expectedSliceOfStructsLeftJoin = `
@@ -273,7 +273,7 @@ func TestUUIDComplex(t *testing.T) {
 				model.PersonPhone
 			}
 		}
-		err := leftQuery.Query(db, &dest)
+		err := query(leftQuery, &dest)
 
 		require.NoError(t, err)
 		testutils.AssertJSON(t, dest, expectedSliceOfStructsLeftJoin)
@@ -307,10 +307,10 @@ func TestUUIDComplex(t *testing.T) {
 
 }
 func TestEnumType(t *testing.T) {
-	query := Person.
+	stmt := Person.
 		SELECT(Person.AllColumns)
 
-	testutils.AssertDebugStatementSql(t, query, `
+	testutils.AssertDebugStatementSql(t, stmt, `
 SELECT person.person_id AS "person.person_id",
      person.first_name AS "person.first_name",
      person.last_name AS "person.last_name",
@@ -320,7 +320,7 @@ FROM test_sample.person;
 
 	var result []model.Person
 
-	err := query.Query(db, &result)
+	err := query(stmt, &result)
 
 	require.NoError(t, err)
 	testutils.AssertJSON(t, result, `
@@ -372,7 +372,7 @@ ORDER BY employee.employee_id;
 `
 
 	manager := Employee.AS("manager")
-	query := Employee.
+	stmt := Employee.
 		LEFT_JOIN(manager, manager.EmployeeID.EQ(Employee.ManagerID)).
 		SELECT(
 			Employee.AllColumns,
@@ -380,7 +380,7 @@ ORDER BY employee.employee_id;
 		).
 		ORDER_BY(Employee.EmployeeID)
 
-	testutils.AssertDebugStatementSql(t, query, expectedSQL)
+	testutils.AssertDebugStatementSql(t, stmt, expectedSQL)
 
 	type Manager model.Employee
 
@@ -390,7 +390,7 @@ ORDER BY employee.employee_id;
 		Manager *Manager
 	}
 
-	err = query.Query(db, &dest)
+	err = query(stmt, &dest)
 
 	require.NoError(t, err)
 	require.Equal(t, len(dest), 8)
@@ -439,7 +439,7 @@ FROM test_sample."WEIRD NAMES TABLE";
 
 	var dest []model.WeirdNamesTable
 
-	err := stmt.Query(db, &dest)
+	err := query(stmt, &dest)
 
 	require.NoError(t, err)
 
@@ -489,7 +489,7 @@ FROM test_sample."User";
 
 	var dest []model.User
 
-	err := stmt.Query(db, &dest)
+	err := query(stmt, &dest)
 	require.NoError(t, err)
 
 	//testutils.PrintJson(dest)
@@ -525,7 +525,7 @@ func TestMutableColumnsExcludeGeneratedColumn(t *testing.T) {
 	})
 
 	t.Run("should query with all columns", func(t *testing.T) {
-		query := SELECT(
+		stmt := SELECT(
 			People.AllColumns,
 		).FROM(
 			People,
@@ -535,7 +535,7 @@ func TestMutableColumnsExcludeGeneratedColumn(t *testing.T) {
 
 		var result model.People
 
-		err := query.Query(db, &result)
+		err := query(stmt, &result)
 		require.NoError(t, err)
 
 		require.Equal(t, "Carla", result.PeopleName)

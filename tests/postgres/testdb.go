@@ -117,5 +117,43 @@ func (p *PgxTxTestDB) Name() string {
 	return "pgx/v5 (Tx)"
 }
 
+// testDB is the global query executor used by tests.
+// It is set by TestMain and can be either database/sql or pgx.
+var testDB TestDB
+
+// usePgxDriver returns true if the current test run is using pgx driver
+func usePgxDriver() bool {
+	if testDB == nil {
+		return false
+	}
+	switch testDB.(type) {
+	case *PgxConnTestDB, *PgxPoolTestDB, *PgxTxTestDB:
+		return true
+	}
+	return false
+}
+
+// query executes a SELECT statement using the current testDB driver.
+// This should be used instead of stmt.Query(db, dest) for dual-driver tests.
+func query(stmt postgres.Statement, dest any) error {
+	return testDB.Query(context.Background(), stmt, dest)
+}
+
+// queryContext executes a SELECT statement with context using the current testDB driver.
+func queryContext(ctx context.Context, stmt postgres.Statement, dest any) error {
+	return testDB.Query(ctx, stmt, dest)
+}
+
+// execute executes a statement (INSERT, UPDATE, DELETE) using the current testDB driver.
+func execute(stmt postgres.Statement) (int64, error) {
+	return testDB.Exec(context.Background(), stmt)
+}
+
+// executeContext executes a statement with context using the current testDB driver.
+func executeContext(ctx context.Context, stmt postgres.Statement) (int64, error) {
+	return testDB.Exec(ctx, stmt)
+}
+
+
 
 

@@ -138,7 +138,7 @@ WHERE sample_ranges.date_range @> $36::date;
 
 	var dest sample
 	allowUnusedColumns(func() {
-		err := query.Query(db, &dest)
+		err := query(query, &dest)
 		require.NoError(t, err)
 	})
 
@@ -253,7 +253,7 @@ FROM (
 		Range4 pgtype.Int4range
 	}
 
-	err := stmt.Query(db, &dest)
+	err := query(stmt, &dest)
 
 	require.NoError(t, err)
 	testutils.AssertDeepEqual(t, dest.SampleRanges.Int4Range, sampleRangeRow.Int4Range)

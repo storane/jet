@@ -3,10 +3,11 @@ package postgres
 import (
 	"context"
 	"database/sql"
-	"github.com/go-jet/jet/v2/internal/utils/ptr"
-	"github.com/lib/pq"
 	"testing"
 	"time"
+
+	"github.com/go-jet/jet/v2/internal/utils/ptr"
+	"github.com/lib/pq"
 
 	"github.com/go-jet/jet/v2/qrm"
 	"gopkg.in/guregu/null.v4"
@@ -39,7 +40,7 @@ WHERE actor.actor_id = 2;
 `, int64(2))
 
 		var dest model.Actor
-		err := stmt.Query(db, &dest)
+		err := query(stmt, &dest)
 
 		require.NoError(t, err)
 		testutils.AssertDeepEqual(t, dest, actor2)
@@ -84,7 +85,7 @@ ORDER BY rental.staff_id ASC, rental.customer_id ASC, rental.rental_id ASC;
 
 	var dest []model.Rental
 
-	err := stmt.Query(db, &dest)
+	err := query(stmt, &dest)
 	require.NoError(t, err)
 	testutils.AssertJSON(t, dest, `
 [
@@ -134,7 +135,7 @@ ORDER BY payment.payment_id ASC
 LIMIT 30;
 `
 
-	query := SELECT(
+	stmt := SELECT(
 		Payment.AllColumns,
 		Customer.AllColumns,
 	).FROM(
@@ -144,7 +145,7 @@ LIMIT 30;
 		Payment.PaymentID.ASC(),
 	).LIMIT(30)
 
-	testutils.AssertDebugStatementSql(t, query, expectedSQL, int64(30))
+	testutils.AssertDebugStatementSql(t, stmt, expectedSQL, int64(30))
 
 	var dest []struct {
 		model.Payment
@@ -152,12 +153,12 @@ LIMIT 30;
 		Customer model.Customer
 	}
 
-	err := query.Query(db, &dest)
+	err := query(stmt, &dest)
 
 	require.NoError(t, err)
 	require.Equal(t, len(dest), 30)
 
-	requireLogged(t, query)
+	requireLogged(t, stmt)
 }
 
 func TestSelect_ScanToSlice(t *testing.T) {
@@ -177,11 +178,11 @@ ORDER BY customer.customer_id ASC;
 `
 	var customers []model.Customer
 
-	query := Customer.SELECT(Customer.AllColumns).ORDER_BY(Customer.CustomerID.ASC())
+	stmt := Customer.SELECT(Customer.AllColumns).ORDER_BY(Customer.CustomerID.ASC())
 
-	testutils.AssertDebugStatementSql(t, query, expectedSQL)
+	testutils.AssertDebugStatementSql(t, stmt, expectedSQL)
 
-	err := query.Query(db, &customers)
+	err := query(stmt, &customers)
 	require.NoError(t, err)
 
 	require.Equal(t, len(customers), 599)
@@ -190,7 +191,7 @@ ORDER BY customer.customer_id ASC;
 	testutils.AssertDeepEqual(t, customer1, customers[1])
 	testutils.AssertDeepEqual(t, lastCustomer, customers[598])
 
-	requireLogged(t, query)
+	requireLogged(t, stmt)
 
 	t.Run("select json", func(t *testing.T) {
 		stmt := SELECT_JSON_ARR(
@@ -236,7 +237,7 @@ FROM dvds.payment
 LIMIT 12;
 `
 
-	query := SELECT(
+	stmt := SELECT(
 		Payment.PaymentID,
 		Customer.SELECT(Customer.CustomerID).LIMIT(1),
 		UNION(
@@ -246,13 +247,13 @@ LIMIT 12;
 	).FROM(Payment).
 		LIMIT(12)
 
-	//fmt.Println(query.DebugSql())
+	//fmt.Println(selectStmt.DebugSql())
 
-	testutils.AssertDebugStatementSql(t, query, expectedSQL, int64(1), int64(1), int64(10), int64(1), int64(2), int64(1), int64(12))
+	testutils.AssertDebugStatementSql(t, stmt, expectedSQL, int64(1), int64(1), int64(10), int64(1), int64(2), int64(1), int64(12))
 
 	var dest []struct{}
 	allowUnusedColumns(func() {
-		err := query.Query(db, &dest)
+		err := query(stmt, &dest)
 		require.NoError(t, err)
 	})
 }
@@ -279,7 +280,7 @@ FETCH FIRST $2 ROWS ONLY;
 
 		var dest []model.Actor
 
-		err := stmt.Query(db, &dest)
+		err := query(stmt, &dest)
 		require.NoError(t, err)
 		require.Len(t, dest, 3)
 		require.Equal(t, dest[0].ActorID, int32(3))
@@ -306,7 +307,7 @@ FETCH FIRST $1 ROWS WITH TIES;
 
 		var dest []model.Actor
 
-		err := stmt.Query(db, &dest)
+		err := query(stmt, &dest)
 		require.NoError(t, err)
 		require.Len(t, dest, 200)
 	})
@@ -335,7 +336,7 @@ FETCH FIRST (
 
 		var dest []model.Actor
 
-		err := stmt.Query(db, &dest)
+		err := query(stmt, &dest)
 		require.NoError(t, err)
 		require.Len(t, dest, 2)
 	})
@@ -367,7 +368,7 @@ OFFSET (
 
 	var dest []model.Actor
 
-	err := stmt.Query(db, &dest)
+	err := query(stmt, &dest)
 	require.NoError(t, err)
 	require.Len(t, dest, 10)
 	require.Equal(t, dest[0].ActorID, int32(3))
@@ -417,7 +418,7 @@ ORDER BY film.film_id ASC
 LIMIT 1000;
 `
 	for i := 0; i < 2; i++ {
-		query := FilmActor.
+		stmt := FilmActor.
 			INNER_JOIN(Actor, FilmActor.ActorID.EQ(Actor.ActorID)).
 			INNER_JOIN(Film, FilmActor.FilmID.EQ(Film.FilmID)).
 			INNER_JOIN(Language, Film.LanguageID.EQ(Language.LanguageID)).
@@ -434,7 +435,7 @@ LIMIT 1000;
 			ORDER_BY(Film.FilmID.ASC()).
 			LIMIT(1000)
 
-		testutils.AssertDebugStatementSql(t, query, expectedSQL, int64(1000))
+		testutils.AssertDebugStatementSql(t, stmt, expectedSQL, int64(1000))
 
 		var languageActorFilm []struct {
 			model.Language
@@ -453,7 +454,7 @@ LIMIT 1000;
 			}
 		}
 
-		err := query.Query(db, &languageActorFilm)
+		err := query(stmt, &languageActorFilm)
 
 		require.NoError(t, err)
 		require.Equal(t, len(languageActorFilm), 1)
@@ -494,15 +495,15 @@ LIMIT 15;
 	var filmsPerLanguage []FilmsPerLanguage
 	limit := 15
 
-	query := Film.
+	stmt := Film.
 		INNER_JOIN(Language, Film.LanguageID.EQ(Language.LanguageID)).
 		SELECT(Language.AllColumns, Film.AllColumns).
 		WHERE(Film.Rating.EQ(enum.MpaaRating.Nc17)).
 		LIMIT(15)
 
-	testutils.AssertDebugStatementSql(t, query, expectedSQL, int64(15))
+	testutils.AssertDebugStatementSql(t, stmt, expectedSQL, int64(15))
 
-	err := query.Query(db, &filmsPerLanguage)
+	err := query(stmt, &filmsPerLanguage)
 
 	require.NoError(t, err)
 	require.Equal(t, len(filmsPerLanguage), 1)
@@ -513,7 +514,7 @@ LIMIT 15;
 	require.Equal(t, *englishFilms.Film[0].Rating, model.MpaaRating_Nc17)
 
 	filmsPerLanguageWithPtrs := []*FilmsPerLanguage{}
-	err = query.Query(db, &filmsPerLanguageWithPtrs)
+	err = query(stmt, &filmsPerLanguageWithPtrs)
 
 	require.NoError(t, err)
 	require.Equal(t, len(filmsPerLanguage), 1)
@@ -547,7 +548,7 @@ func TestSelectDuplicateSlicesInDestination(t *testing.T) {
 
 	var dest []MyStore
 
-	err := stmt.Query(db, &dest)
+	err := query(stmt, &dest)
 	require.NoError(t, err)
 
 	testutils.AssertJSON(t, dest, `
@@ -711,7 +712,7 @@ ORDER BY city.city_id, address.address_id, customer.customer_id;
 		}
 	}
 
-	err := stmt.Query(db, &dest)
+	err := query(stmt, &dest)
 	require.NoError(t, err)
 
 	require.Equal(t, len(dest), 2)
@@ -774,7 +775,7 @@ WHERE (city.city = 'London'::varchar) OR (city.city = 'York'::varchar)
 ORDER BY city.city_id, address.address_id, customer.customer_id;
 `, "London", "York")
 
-	err := stmt.Query(db, &dest)
+	err := query(stmt, &dest)
 
 	require.NoError(t, err)
 
@@ -831,7 +832,7 @@ WHERE (city.city = 'London'::varchar(20)) OR (city.city = 'York'::varchar(20))
 ORDER BY city.city_id, address.address_id, customer.customer_id;
 `, "London", "York")
 
-	err := stmt.Query(db, &dest)
+	err := query(stmt, &dest)
 
 	require.NoError(t, err)
 
@@ -888,7 +889,7 @@ WHERE (city.city = 'London'::text) OR (city.city = 'York'::text)
 ORDER BY city.city_id, address.address_id, customer.customer_id;
 `, "London", "York")
 
-	err := stmt.Query(db, &dest)
+	err := query(stmt, &dest)
 
 	require.NoError(t, err)
 	require.Equal(t, len(dest), 2)
@@ -985,7 +986,7 @@ WHERE (city.city = 'London'::text) OR (city.city = 'York'::text)
 ORDER BY city.city_id, address.address_id, customer.customer_id;
 `, "London", "York")
 
-	err := stmt.Query(db, &dest)
+	err := query(stmt, &dest)
 
 	require.NoError(t, err)
 	require.Equal(t, len(dest), 2)
@@ -1106,7 +1107,7 @@ WHERE (city.city = 'London'::text) OR (city.city = 'York'::text)
 ORDER BY city.city_id, address.address_id, customer.customer_id;
 `, "London", "York")
 
-	err := stmt.Query(db, &dest)
+	err := query(stmt, &dest)
 
 	require.NoError(t, err)
 	require.Equal(t, len(dest), 2)
@@ -1158,7 +1159,7 @@ func TestSelectJoinQuerySliceWithPtrs(t *testing.T) {
 		Film     *[]*model.Film
 	}
 
-	query := SELECT(
+	stmt := SELECT(
 		Language.AllColumns,
 		Film.AllColumns,
 	).FROM(
@@ -1169,7 +1170,7 @@ func TestSelectJoinQuerySliceWithPtrs(t *testing.T) {
 	)
 
 	var filmsPerLanguageWithPtrs []*FilmsPerLanguage
-	err := query.Query(db, &filmsPerLanguageWithPtrs)
+	err := query(stmt, &filmsPerLanguageWithPtrs)
 
 	require.NoError(t, err)
 	require.Equal(t, len(filmsPerLanguageWithPtrs), 1)
@@ -1177,11 +1178,11 @@ func TestSelectJoinQuerySliceWithPtrs(t *testing.T) {
 }
 
 func TestSelect_WithoutUniqueColumnSelected(t *testing.T) {
-	query := Customer.SELECT(Customer.FirstName, Customer.LastName, Customer.Email).ORDER_BY(Customer.Email)
+	stmt := Customer.SELECT(Customer.FirstName, Customer.LastName, Customer.Email).ORDER_BY(Customer.Email)
 
 	var customers []model.Customer
 
-	err := query.Query(db, &customers)
+	err := query(stmt, &customers)
 
 	require.NoError(t, err)
 	require.Equal(t, len(customers), 599)
@@ -1262,7 +1263,7 @@ ORDER BY rental.return_date
 LIMIT 200;
 `)
 
-		require.NoError(t, stmt.Query(db, &destRentals))
+		require.NoError(t, query(stmt, &destRentals))
 	})
 
 	t.Run("NULLS FIRST", func(t *testing.T) {
@@ -1286,7 +1287,7 @@ FROM dvds.rental
 ORDER BY rental.return_date NULLS FIRST
 LIMIT 200;
 `)
-		require.NoError(t, stmt.Query(db, &destRentals))
+		require.NoError(t, query(stmt, &destRentals))
 	})
 
 	t.Run("NULLS LAST", func(t *testing.T) {
@@ -1310,7 +1311,7 @@ FROM dvds.rental
 ORDER BY rental.return_date NULLS LAST
 LIMIT 200;
 `)
-		require.NoError(t, stmt.Query(db, &destRentals))
+		require.NoError(t, query(stmt, &destRentals))
 	})
 
 	t.Run("ASC", func(t *testing.T) {
@@ -1334,7 +1335,7 @@ FROM dvds.rental
 ORDER BY rental.return_date ASC
 LIMIT 200;
 `)
-		require.NoError(t, stmt.Query(db, &destRentals))
+		require.NoError(t, query(stmt, &destRentals))
 	})
 
 	t.Run("ASC NULLS FIRST", func(t *testing.T) {
@@ -1359,7 +1360,7 @@ ORDER BY rental.return_date ASC NULLS FIRST
 LIMIT 200;
 `)
 
-		require.NoError(t, stmt.Query(db, &destRentals))
+		require.NoError(t, query(stmt, &destRentals))
 	})
 
 	t.Run("ASC NULLS LAST", func(t *testing.T) {
@@ -1385,7 +1386,7 @@ LIMIT 200
 OFFSET 15800;
 `)
 
-		require.NoError(t, stmt.Query(db, &destRentals))
+		require.NoError(t, query(stmt, &destRentals))
 	})
 
 	t.Run("DESC", func(t *testing.T) {
@@ -1411,7 +1412,7 @@ LIMIT 200
 OFFSET 15800;
 `)
 
-		require.NoError(t, stmt.Query(db, &destRentals))
+		require.NoError(t, query(stmt, &destRentals))
 	})
 
 	t.Run("DESC NULLS LAST", func(t *testing.T) {
@@ -1437,7 +1438,7 @@ LIMIT 200
 OFFSET 15800;
 `)
 
-		require.NoError(t, stmt.Query(db, &destRentals))
+		require.NoError(t, query(stmt, &destRentals))
 	})
 
 	t.Run("DESC NULLS FIRST", func(t *testing.T) {
@@ -1462,7 +1463,7 @@ ORDER BY rental.return_date DESC NULLS FIRST
 LIMIT 200;
 `)
 
-		require.NoError(t, stmt.Query(db, &destRentals))
+		require.NoError(t, query(stmt, &destRentals))
 	})
 }
 
@@ -1490,19 +1491,19 @@ FROM dvds.customer
      FULL JOIN dvds.address ON (customer.address_id = address.address_id)
 ORDER BY customer.customer_id ASC;
 `
-	query := Customer.
+	stmt := Customer.
 		FULL_JOIN(Address, Customer.AddressID.EQ(Address.AddressID)).
 		SELECT(Customer.AllColumns, Address.AllColumns).
 		ORDER_BY(Customer.CustomerID.ASC())
 
-	testutils.AssertDebugStatementSql(t, query, expectedSQL)
+	testutils.AssertDebugStatementSql(t, stmt, expectedSQL)
 
 	var allCustomersAndAddress []struct {
 		Address  *model.Address
 		Customer *model.Customer
 	}
 
-	err := query.Query(db, &allCustomersAndAddress)
+	err := query(stmt, &allCustomersAndAddress)
 
 	require.NoError(t, err)
 	require.Equal(t, len(allCustomersAndAddress), 603)
@@ -1550,20 +1551,20 @@ FROM dvds.customer
 ORDER BY customer.customer_id ASC
 LIMIT 1000;
 `
-	query := Customer.
+	stmt := Customer.
 		CROSS_JOIN(Address).
 		SELECT(Customer.AllColumns, Address.AllColumns).
 		ORDER_BY(Customer.CustomerID.ASC()).
 		LIMIT(1000)
 
-	testutils.AssertDebugStatementSql(t, query, expectedSQL, int64(1000))
+	testutils.AssertDebugStatementSql(t, stmt, expectedSQL, int64(1000))
 
 	var customerAddersCrossJoined []struct {
 		model.Customer
 		model.Address
 	}
 
-	err := query.Query(db, &customerAddersCrossJoined)
+	err := query(stmt, &customerAddersCrossJoined)
 
 	require.Equal(t, len(customerAddersCrossJoined), 1000)
 
@@ -1606,12 +1607,12 @@ ORDER BY f1.film_id ASC;
 
 	f2 := Film.AS("f2")
 
-	query := f1.
+	stmt := f1.
 		INNER_JOIN(f2, f1.FilmID.LT(f2.FilmID).AND(f1.Length.EQ(f2.Length))).
 		SELECT(f1.AllColumns, f2.AllColumns).
 		ORDER_BY(f1.FilmID.ASC())
 
-	testutils.AssertDebugStatementSql(t, query, expectedSQL)
+	testutils.AssertDebugStatementSql(t, stmt, expectedSQL)
 
 	type F1 model.Film
 	type F2 model.Film
@@ -1621,7 +1622,7 @@ ORDER BY f1.film_id ASC;
 		F2 F2
 	}
 
-	err := query.Query(db, &theSameLengthFilms)
+	err := query(stmt, &theSameLengthFilms)
 
 	require.NoError(t, err)
 
@@ -1645,7 +1646,7 @@ LIMIT 1000;
 
 	f1.FilmID.EQ(Int(11))
 
-	query := f1.
+	stmt := f1.
 		INNER_JOIN(f2, f1.FilmID.NOT_EQ(f2.FilmID).AND(f1.Length.EQ(f2.Length))).
 		SELECT(f1.Title.AS("thesame_length_films.title1"),
 			f2.Title.AS("thesame_length_films.title2"),
@@ -1653,7 +1654,7 @@ LIMIT 1000;
 		ORDER_BY(f1.Length.ASC(), f1.Title.ASC(), f2.Title.ASC()).
 		LIMIT(1000)
 
-	testutils.AssertDebugStatementSql(t, query, expectedSQL, int64(1000))
+	testutils.AssertDebugStatementSql(t, stmt, expectedSQL, int64(1000))
 
 	type thesameLengthFilms struct {
 		Title1 string
@@ -1662,7 +1663,7 @@ LIMIT 1000;
 	}
 	var films []thesameLengthFilms
 
-	err := query.Query(db, &films)
+	err := query(stmt, &films)
 
 	require.NoError(t, err)
 
@@ -1726,7 +1727,7 @@ ORDER BY "rFilms"."film.film_id" ASC, actor.actor_id ASC;
 		Actors []model.Actor
 	}
 
-	err := stmt.Query(db, &dest)
+	err := query(stmt, &dest)
 	require.NoError(t, err)
 	require.Len(t, dest, 10)
 
@@ -1781,17 +1782,17 @@ func TestSelectFunctions(t *testing.T) {
 SELECT MAX(film.rental_rate) AS "max_film_rate"
 FROM dvds.film;
 `
-	query := Film.SELECT(
+	stmt := Film.SELECT(
 		MAXf(Film.RentalRate).AS("max_film_rate"),
 	)
 
-	testutils.AssertDebugStatementSql(t, query, expectedQuery)
+	testutils.AssertDebugStatementSql(t, stmt, expectedQuery)
 
 	ret := struct {
 		MaxFilmRate float64
 	}{}
 
-	err := query.Query(db, &ret)
+	err := query(stmt, &ret)
 
 	require.NoError(t, err)
 	require.Equal(t, ret.MaxFilmRate, 4.99)
@@ -1825,15 +1826,15 @@ ORDER BY film.film_id ASC;
 			SELECT(MAXf(Film.RentalRate)),
 	)
 
-	query := Film.
+	stmt := Film.
 		SELECT(Film.AllColumns).
 		WHERE(Film.RentalRate.EQ(maxFilmRentalRate)).
 		ORDER_BY(Film.FilmID.ASC())
 
-	testutils.AssertDebugStatementSql(t, query, expectedSQL)
+	testutils.AssertDebugStatementSql(t, stmt, expectedSQL)
 
 	var maxRentalRateFilms []model.Film
-	err := query.Query(db, &maxRentalRateFilms)
+	err := query(stmt, &maxRentalRateFilms)
 
 	require.NoError(t, err)
 
@@ -1882,7 +1883,7 @@ GROUP BY customer.customer_id
 HAVING SUM(payment.amount) > 125::real
 ORDER BY customer.customer_id, SUM(payment.amount) ASC;
 `
-	query := SELECT(
+	stmt := SELECT(
 		Customer.AllColumns,
 
 		SUMf(Payment.Amount).AS("amount.sum"),
@@ -1901,9 +1902,9 @@ ORDER BY customer.customer_id, SUM(payment.amount) ASC;
 		Customer.CustomerID, SUMf(Payment.Amount).ASC(),
 	)
 
-	//fmt.Println(query.DebugSql())
+	//fmt.Println(stmt.DebugSql())
 
-	testutils.AssertDebugStatementSql(t, query, expectedSQL, float32(125))
+	testutils.AssertDebugStatementSql(t, stmt, expectedSQL, float32(125))
 
 	var dest []struct {
 		model.Customer
@@ -1917,7 +1918,7 @@ ORDER BY customer.customer_id, SUM(payment.amount) ASC;
 		} `alias:"amount"`
 	}
 
-	err := query.Query(db, &dest)
+	err := query(stmt, &dest)
 
 	require.NoError(t, err)
 
@@ -1973,7 +1974,7 @@ ORDER BY inventory.film_id, inventory.store_id;
 		Count                 int
 	}
 
-	err := stmt.Query(db, &dest)
+	err := query(stmt, &dest)
 	require.NoError(t, err)
 
 	//testutils.PrintJson(dest)
@@ -2052,7 +2053,7 @@ ORDER BY country.country, city.city;
 		Count   int
 	}
 
-	err := stmt.Query(db, &dest)
+	err := query(stmt, &dest)
 	require.NoError(t, err)
 
 	testutils.AssertJSON(t, dest, `
@@ -2133,7 +2134,7 @@ ORDER BY year ASC, EXTRACT(MONTH FROM rental.rental_date) ASC, day ASC;
 		Count int
 	}
 
-	err := stmt.Query(db, &dest)
+	err := query(stmt, &dest)
 	require.NoError(t, err)
 
 	testutils.AssertJSON(t, dest, `
@@ -2219,7 +2220,7 @@ GROUP BY payment.customer_id;
 
 	var dest Distinct
 
-	err := stmt.Query(db, &dest)
+	err := query(stmt, &dest)
 	require.NoError(t, err)
 	testutils.AssertJSON(t, dest, `
 {
@@ -2272,7 +2273,7 @@ ORDER BY customer_payment_sum.amount_sum ASC;
 	customerID := Payment.CustomerID.From(customersPayments)
 	amountSum := FloatColumn("amount_sum").From(customersPayments)
 
-	query := Customer.
+	selectStmt := Customer.
 		INNER_JOIN(customersPayments, Customer.CustomerID.EQ(customerID)).
 		SELECT(
 			Customer.AllColumns,
@@ -2280,7 +2281,7 @@ ORDER BY customer_payment_sum.amount_sum ASC;
 		).
 		ORDER_BY(amountSum.ASC())
 
-	testutils.AssertDebugStatementSql(t, query, expectedSQL)
+	testutils.AssertDebugStatementSql(t, selectStmt, expectedSQL)
 
 	type CustomerWithAmounts struct {
 		Customer  *model.Customer
@@ -2288,7 +2289,7 @@ ORDER BY customer_payment_sum.amount_sum ASC;
 	}
 	customersWithAmounts := []CustomerWithAmounts{}
 
-	err := query.Query(db, &customersWithAmounts)
+	err := query(selectStmt, &customersWithAmounts)
 	require.NoError(t, err)
 	require.Equal(t, len(customersWithAmounts), 599)
 
@@ -2311,7 +2312,8 @@ ORDER BY customer_payment_sum.amount_sum ASC;
 func TestSelectStaff(t *testing.T) {
 	var staffs []model.Staff
 
-	err := Staff.SELECT(Staff.AllColumns).Query(db, &staffs)
+	stmt := Staff.SELECT(Staff.AllColumns)
+	err := query(stmt, &staffs)
 
 	require.NoError(t, err)
 
@@ -2361,15 +2363,15 @@ WHERE payment.payment_date < '2007-02-14 22:16:01'::timestamp without time zone
 ORDER BY payment.payment_date ASC;
 `
 
-	query := Payment.SELECT(Payment.AllColumns).
+	selectStmt := Payment.SELECT(Payment.AllColumns).
 		WHERE(Payment.PaymentDate.LT(Timestamp(2007, time.February, 14, 22, 16, 01, 0))).
 		ORDER_BY(Payment.PaymentDate.ASC())
 
-	testutils.AssertDebugStatementSql(t, query, expectedSQL, "2007-02-14 22:16:01")
+	testutils.AssertDebugStatementSql(t, selectStmt, expectedSQL, "2007-02-14 22:16:01")
 
 	payments := []model.Payment{}
 
-	err := query.Query(db, &payments)
+	err := query(selectStmt, &payments)
 
 	require.NoError(t, err)
 	require.Equal(t, len(payments), 9)
@@ -2402,7 +2404,7 @@ ORDER BY "payment.payment_id" ASC, "payment.amount" DESC
 LIMIT 10
 OFFSET 20;
 `
-	query := UNION_ALL(
+	selectStmt := UNION_ALL(
 		Payment.
 			SELECT(Payment.PaymentID.AS("payment.payment_id"), Payment.Amount).
 			WHERE(Payment.Amount.LT_EQ(Double(100))),
@@ -2414,11 +2416,11 @@ OFFSET 20;
 		Payment.Amount.DESC(),
 	).LIMIT(10).OFFSET(20)
 
-	testutils.AssertDebugStatementSql(t, query, expectedQuery, float64(100), float64(200), int64(10), int64(20))
+	testutils.AssertDebugStatementSql(t, selectStmt, expectedQuery, float64(100), float64(200), int64(10), int64(20))
 
 	var dest []model.Payment
 
-	err := query.Query(db, &dest)
+	err := query(selectStmt, &dest)
 
 	require.NoError(t, err)
 	require.Equal(t, len(dest), 10)
@@ -2481,7 +2483,7 @@ OFFSET (
 
 	var dest []model.Rental
 
-	err := stmt.Query(db, &dest)
+	err := query(stmt, &dest)
 	require.NoError(t, err)
 	require.Len(t, dest, 10)
 }
@@ -2491,60 +2493,60 @@ func TestSelectAllSetOperators(t *testing.T) {
 	var select2 = Payment.SELECT(Payment.AllColumns).WHERE(Payment.PaymentID.GT_EQ(Int(17620)).AND(Payment.PaymentID.LT(Int(17630))))
 
 	t.Run("UNION", func(t *testing.T) {
-		query := select1.UNION(select2)
+		selectStmt := select1.UNION(select2)
 
 		dest := []model.Payment{}
-		err := query.Query(db, &dest)
+		err := query(selectStmt, &dest)
 
 		require.NoError(t, err)
 		require.Equal(t, len(dest), 20)
 	})
 
 	t.Run("UNION_ALL", func(t *testing.T) {
-		query := select1.UNION_ALL(select2)
+		selectStmt := select1.UNION_ALL(select2)
 
 		dest := []model.Payment{}
-		err := query.Query(db, &dest)
+		err := query(selectStmt, &dest)
 
 		require.NoError(t, err)
 		require.Equal(t, len(dest), 20)
 	})
 
 	t.Run("INTERSECT", func(t *testing.T) {
-		query := select1.INTERSECT(select2)
+		selectStmt := select1.INTERSECT(select2)
 
 		dest := []model.Payment{}
-		err := query.Query(db, &dest)
+		err := query(selectStmt, &dest)
 
 		require.NoError(t, err)
 		require.Equal(t, len(dest), 0)
 	})
 
 	t.Run("INTERSECT_ALL", func(t *testing.T) {
-		query := select1.INTERSECT_ALL(select2)
+		selectStmt := select1.INTERSECT_ALL(select2)
 
 		dest := []model.Payment{}
-		err := query.Query(db, &dest)
+		err := query(selectStmt, &dest)
 
 		require.NoError(t, err)
 		require.Equal(t, len(dest), 0)
 	})
 
 	t.Run("EXCEPT", func(t *testing.T) {
-		query := select1.EXCEPT(select2)
+		selectStmt := select1.EXCEPT(select2)
 
 		dest := []model.Payment{}
-		err := query.Query(db, &dest)
+		err := query(selectStmt, &dest)
 
 		require.NoError(t, err)
 		require.Equal(t, len(dest), 10)
 	})
 
 	t.Run("EXCEPT_ALL", func(t *testing.T) {
-		query := select1.EXCEPT_ALL(select2)
+		selectStmt := select1.EXCEPT_ALL(select2)
 
 		dest := []model.Payment{}
-		err := query.Query(db, &dest)
+		err := query(selectStmt, &dest)
 
 		require.NoError(t, err)
 		require.Equal(t, len(dest), 10)
@@ -2558,7 +2560,7 @@ FROM dvds.payment
 ORDER BY payment.payment_id ASC
 LIMIT 20;
 `
-	query := Payment.SELECT(
+	selectStmt := Payment.SELECT(
 		CASE(Payment.StaffID).
 			WHEN(Int(1)).THEN(String("ONE")).
 			WHEN(Int(2)).THEN(String("TWO")).
@@ -2568,13 +2570,13 @@ LIMIT 20;
 		ORDER_BY(Payment.PaymentID.ASC()).
 		LIMIT(20)
 
-	testutils.AssertDebugStatementSql(t, query, expectedQuery, int64(1), "ONE", int64(2), "TWO", int64(3), "THREE", "OTHER", int64(20))
+	testutils.AssertDebugStatementSql(t, selectStmt, expectedQuery, int64(1), "ONE", int64(2), "TWO", int64(3), "THREE", "OTHER", int64(20))
 
 	dest := []struct {
 		StaffIDNum string
 	}{}
 
-	err := query.Query(db, &dest)
+	err := query(selectStmt, &dest)
 
 	require.NoError(t, err)
 	require.Equal(t, len(dest), 20)
@@ -2593,7 +2595,7 @@ func getRowLockTestData() map[RowLock]string {
 
 func TestSelectRowLock(t *testing.T) {
 
-	query := SELECT(STAR).
+	selectStmt := SELECT(STAR).
 		FROM(Address).
 		WHERE(Address.AddressID.LT(Int(10)))
 
@@ -2604,17 +2606,17 @@ WHERE address.address_id < 10
 FOR`
 
 	for lockType, lockTypeStr := range getRowLockTestData() {
-		query.FOR(lockType)
+		selectStmt.FOR(lockType)
 
-		testutils.AssertDebugStatementSql(t, query, expectedSQL+" "+lockTypeStr+";\n", int64(10))
-		testutils.AssertExecAndRollback(t, query, db, 9)
+		testutils.AssertDebugStatementSql(t, selectStmt, expectedSQL+" "+lockTypeStr+";\n", int64(10))
+		testutils.AssertExecAndRollback(t, selectStmt, db, 9)
 	}
 
 	for lockType, lockTypeStr := range getRowLockTestData() {
-		query.FOR(lockType.NOWAIT())
+		selectStmt.FOR(lockType.NOWAIT())
 
-		testutils.AssertDebugStatementSql(t, query, expectedSQL+" "+lockTypeStr+" NOWAIT;\n", int64(10))
-		testutils.AssertExecAndRollback(t, query, db, 9)
+		testutils.AssertDebugStatementSql(t, selectStmt, expectedSQL+" "+lockTypeStr+" NOWAIT;\n", int64(10))
+		testutils.AssertExecAndRollback(t, selectStmt, db, 9)
 	}
 
 	if sourceIsCockroachDB() {
@@ -2622,10 +2624,10 @@ FOR`
 	}
 
 	for lockType, lockTypeStr := range getRowLockTestData() {
-		query.FOR(lockType.SKIP_LOCKED())
+		selectStmt.FOR(lockType.SKIP_LOCKED())
 
-		testutils.AssertDebugStatementSql(t, query, expectedSQL+" "+lockTypeStr+" SKIP LOCKED;\n", int64(10))
-		testutils.AssertExecAndRollback(t, query, db, 9)
+		testutils.AssertDebugStatementSql(t, selectStmt, expectedSQL+" "+lockTypeStr+" SKIP LOCKED;\n", int64(10))
+		testutils.AssertExecAndRollback(t, selectStmt, db, 9)
 	}
 }
 
@@ -2825,7 +2827,7 @@ ORDER BY actor.actor_id ASC, film.film_id ASC;
 		}
 	}
 
-	err := stmt.Query(db, &dest)
+	err := query(stmt, &dest)
 	require.NoError(t, err)
 
 	//testutils.SaveJSONFile(dest, "./testdata/results/postgres/quick-start-dest.json")
@@ -2839,7 +2841,7 @@ ORDER BY actor.actor_id ASC, film.film_id ASC;
 	}
 
 	allowUnusedColumns(func() {
-		err = stmt.Query(db, &dest2)
+		err = query(stmt, &dest2)
 		require.NoError(t, err)
 	})
 
@@ -2897,7 +2899,7 @@ func TestSelectQuickStartWithSubQueries(t *testing.T) {
 		}
 	}
 
-	err := stmt.Query(db, &dest)
+	err := query(stmt, &dest)
 	require.NoError(t, err)
 
 	//jsonSave("./testdata/quick-start-dest.json", dest)
@@ -2911,7 +2913,7 @@ func TestSelectQuickStartWithSubQueries(t *testing.T) {
 	}
 
 	allowUnusedColumns(func() {
-		err = stmt.Query(db, &dest2)
+		err = query(stmt, &dest2)
 		require.NoError(t, err)
 	})
 
@@ -2920,7 +2922,7 @@ func TestSelectQuickStartWithSubQueries(t *testing.T) {
 }
 
 func TestSelectExpressionWrappers(t *testing.T) {
-	query := SELECT(
+	selectStmt := SELECT(
 		BoolExp(Raw("true")),
 		IntExp(Raw("11")),
 		FloatExp(Raw("11.22")),
@@ -2932,7 +2934,7 @@ func TestSelectExpressionWrappers(t *testing.T) {
 		DateExp(Raw("'date'")),
 	)
 
-	testutils.AssertStatementSql(t, query, `
+	testutils.AssertStatementSql(t, selectStmt, `
 SELECT true,
      11,
      11.22,
@@ -2945,7 +2947,7 @@ SELECT true,
 `)
 
 	allowUnusedColumns(func() {
-		err := query.Query(db, &[]struct{}{})
+		err := query(selectStmt, &[]struct{}{})
 		require.NoError(t, err)
 	})
 }
@@ -2981,7 +2983,7 @@ FROM dvds.payment
 WHERE payment.payment_id < $3
 GROUP BY payment.amount, payment.customer_id, payment.payment_date;
 `
-	query := SELECT(
+	selectStmt := SELECT(
 		AVG(Payment.Amount).OVER(),
 		AVG(Payment.Amount).OVER(PARTITION_BY(Payment.CustomerID)),
 		MAXf(Payment.Amount).OVER(ORDER_BY(Payment.PaymentDate.DESC())),
@@ -3019,12 +3021,12 @@ GROUP BY payment.amount, payment.customer_id, payment.payment_date;
 		Payment.PaymentDate,
 	)
 
-	//fmt.Println(query.Sql())
+	//fmt.Println(selectStmt.Sql())
 
-	testutils.AssertStatementSql(t, query, expectedSQL, 100, 100, int64(10))
+	testutils.AssertStatementSql(t, selectStmt, expectedSQL, 100, 100, int64(10))
 
 	allowUnusedColumns(func() {
-		err := query.Query(db, &[]struct{}{})
+		err := query(selectStmt, &[]struct{}{})
 		require.NoError(t, err)
 	})
 }
@@ -3040,7 +3042,7 @@ WHERE payment.payment_id < $1
 WINDOW w1 AS (PARTITION BY payment.payment_date), w2 AS (w1), w3 AS (w2 ORDER BY payment.customer_id)
 ORDER BY payment.customer_id;
 `
-	query := SELECT(
+	selectStmt := SELECT(
 		AVG(Payment.Amount).OVER(),
 		AVG(Payment.Amount).OVER(Window("w1")),
 		AVG(Payment.Amount).OVER(
@@ -3057,12 +3059,12 @@ ORDER BY payment.customer_id;
 		WINDOW("w3").AS(Window("w2").ORDER_BY(Payment.CustomerID)).
 		ORDER_BY(Payment.CustomerID)
 
-	//fmt.Println(query.Sql())
+	//fmt.Println(selectStmt.Sql())
 
-	testutils.AssertStatementSql(t, query, expectedSQL, int64(10))
+	testutils.AssertStatementSql(t, selectStmt, expectedSQL, int64(10))
 
 	allowUnusedColumns(func() {
-		err := query.Query(db, &[]struct{}{})
+		err := query(selectStmt, &[]struct{}{})
 
 		require.NoError(t, err)
 	})
@@ -3070,7 +3072,7 @@ ORDER BY payment.customer_id;
 
 func TestSelectSimpleView(t *testing.T) {
 
-	query := SELECT(
+	selectStmt := SELECT(
 		view.ActorInfo.AllColumns,
 	).FROM(
 		view.ActorInfo,
@@ -3087,7 +3089,7 @@ func TestSelectSimpleView(t *testing.T) {
 
 	var dest []ActorInfo
 
-	err := query.Query(db, &dest)
+	err := query(selectStmt, &dest)
 	require.NoError(t, err)
 
 	if sourceIsCockroachDB() {
@@ -3108,7 +3110,7 @@ func TestSelectSimpleView(t *testing.T) {
 }
 
 func TestSelectJoinViewWithTable(t *testing.T) {
-	query := SELECT(
+	selectStmt := SELECT(
 		view.CustomerList.AllColumns,
 		Rental.AllColumns,
 	).FROM(
@@ -3125,9 +3127,9 @@ func TestSelectJoinViewWithTable(t *testing.T) {
 		Rentals            []model.Rental
 	}
 
-	//fmt.Println(query.DebugSql())
+	//fmt.Println(selectStmt.DebugSql())
 
-	err := query.Query(db, &dest)
+	err := query(selectStmt, &dest)
 	require.NoError(t, err)
 
 	require.Equal(t, len(dest), 2)
@@ -3176,7 +3178,7 @@ FROM dvds.customer
 LIMIT 3;
 `)
 	var dest []model.Customer
-	err := stmt.Query(db, &dest)
+	err := query(stmt, &dest)
 	require.NoError(t, err)
 
 	require.Equal(t, len(dest), 3)
@@ -3226,7 +3228,7 @@ WHERE ($1::boolean AND (customer.customer_id = $2)) AND (customer.activebool = $
 `, true, int64(1), true)
 
 	var dest []model.Customer
-	err := stmt.Query(db, &dest)
+	err := query(stmt, &dest)
 	require.NoError(t, err)
 	require.Len(t, dest, 1)
 	testutils.AssertDeepEqual(t, dest[0], customer0)
@@ -3283,7 +3285,7 @@ LIMIT 1;
 
 	var dest []FilmLanguage
 
-	err := stmt.Query(db, &dest)
+	err := query(stmt, &dest)
 	require.NoError(t, err)
 	require.Equal(t, dest[0].Film.Title, "Academy Dinosaur")
 	require.Equal(t, dest[0].Language.Name, "English             ")
@@ -3323,7 +3325,7 @@ LIMIT 1;
 
 		var dest2 []FilmLanguage
 
-		err2 := stmt2.Query(db, &dest2)
+		err2 := query(stmt2, &dest2)
 		require.NoError(t, err2)
 		require.Equal(t, dest, dest2)
 	})
@@ -3349,7 +3351,7 @@ SELECT address.address_id AS "address.address_id",
 FROM dvds.address;
 `)
 		var dest []model.Address
-		require.NoError(t, stmt.Query(db, &dest))
+		require.NoError(t, query(stmt, &dest))
 		require.Len(t, dest, 603)
 	})
 
@@ -3387,7 +3389,7 @@ FROM dvds.address;
 		testutils.AssertDebugStatementSql(t, stmt, expectedSQL)
 
 		var dest []model.Address
-		require.NoError(t, stmt.Query(db, &dest))
+		require.NoError(t, query(stmt, &dest))
 		require.Len(t, dest, 603)
 	})
 }
@@ -3420,7 +3422,7 @@ func TestSelectRecursionScanNxM(t *testing.T) {
 
 	t.Run("film->actors", func(t *testing.T) {
 		var films []FilmWrap
-		err := stmt.Query(db, &films)
+		err := query(stmt, &films)
 
 		require.NoError(t, err)
 		require.Len(t, films, 95)
@@ -3495,7 +3497,7 @@ func TestSelectRecursionScanNxM(t *testing.T) {
 	t.Run("actors->films", func(t *testing.T) {
 		var actors []ActorWrap
 
-		err := stmt.Query(db, &actors)
+		err := query(stmt, &actors)
 
 		require.NoError(t, err)
 		require.Equal(t, len(actors), 5)
@@ -3574,7 +3576,7 @@ func TestSelectRecursionScanNx1(t *testing.T) {
 	t.Run("store->staff", func(t *testing.T) {
 		var stores []StoreWrap
 
-		err := stmt.Query(db, &stores)
+		err := query(stmt, &stores)
 
 		require.NoError(t, err)
 		require.Len(t, stores, 2)
@@ -3645,7 +3647,7 @@ func TestSelectRecursionScanNx1(t *testing.T) {
 
 		var staffs []StaffWrap
 
-		err := stmt.Query(db, &staffs)
+		err := query(stmt, &staffs)
 		require.NoError(t, err)
 
 		testutils.AssertJSON(t, staffs, `
@@ -3720,7 +3722,7 @@ func TestSelectRecursionScan1x1(t *testing.T) {
 
 	var dest []StoreInfo
 
-	err := stmt.Query(db, &dest)
+	err := query(stmt, &dest)
 	require.NoError(t, err)
 	testutils.AssertJSON(t, dest, `
 [
@@ -3786,7 +3788,7 @@ FROM dvds.staff;
 `)
 
 	allowUnusedColumns(func() {
-		err := stmt.Query(db, &struct{}{})
+		err := query(stmt, &struct{}{})
 		require.NoError(t, err)
 	})
 }
@@ -3810,7 +3812,7 @@ SELECT dvds.get_film_count(100, 120) AS "film_count";
 		FilmCount int
 	}
 
-	err := stmt.Query(db, &dest)
+	err := query(stmt, &dest)
 	require.NoError(t, err)
 	require.Equal(t, dest.FilmCount, 165)
 
@@ -3818,7 +3820,7 @@ SELECT dvds.get_film_count(100, 120) AS "film_count";
 		Raw("dvds.get_film_count(#1, #2)", RawArgs{"#1": 100, "#2": 120}).AS("film_count"),
 	)
 
-	err = stmt2.Query(db, &dest)
+	err = query(stmt2, &dest)
 	require.NoError(t, err)
 	require.Equal(t, dest.FilmCount, 165)
 
@@ -3826,7 +3828,7 @@ SELECT dvds.get_film_count(100, 120) AS "film_count";
 		SELECT dvds.get_film_count(#1, #2) AS "film_count";`, RawArgs{"#1": 100, "#2": 120},
 	)
 
-	err = stmt3.Query(db, &dest)
+	err = query(stmt3, &dest)
 	require.NoError(t, err)
 	require.Equal(t, dest.FilmCount, 165)
 }
@@ -3918,7 +3920,7 @@ ORDER BY film.film_id;
 		Least    string
 	}
 
-	err := stmt.Query(db, &res)
+	err := query(stmt, &res)
 	require.NoError(t, err)
 
 	testutils.AssertJSON(t, res, `
@@ -3994,7 +3996,7 @@ FROM dvds.inventory
 
 	var dest []model.Inventory
 
-	err := stmt.Query(db, &dest)
+	err := query(stmt, &dest)
 
 	require.NoError(t, err)
 	testutils.AssertJSON(t, dest, `

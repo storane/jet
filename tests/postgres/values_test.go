@@ -47,7 +47,7 @@ FROM (
 		Column5 *string
 	}
 
-	err := stmt.Query(db, &dest)
+	err := query(stmt, &dest)
 
 	require.NoError(t, err)
 	testutils.AssertJSON(t, dest, `
@@ -153,7 +153,7 @@ ORDER BY film_values.title;
 		UpdateDate  *time.Time
 	}
 
-	err := stmt.Query(db, &dest)
+	err := query(stmt, &dest)
 	require.NoError(t, err)
 
 	assert.Len(t, dest, 4)

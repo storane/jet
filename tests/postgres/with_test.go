@@ -2,12 +2,13 @@ package postgres
 
 import (
 	"context"
+	"testing"
+
 	"github.com/go-jet/jet/v2/internal/testutils"
 	. "github.com/go-jet/jet/v2/postgres"
 	"github.com/go-jet/jet/v2/tests/.gentestdata/jetdb/northwind/model"
 	. "github.com/go-jet/jet/v2/tests/.gentestdata/jetdb/northwind/table"
 	"github.com/stretchr/testify/require"
-	"testing"
 )
 
 func TestWithRegionalSales(t *testing.T) {
@@ -334,7 +335,7 @@ WHERE fibonacci1.n1 = $11;
 		NextFibN2 int
 	}
 
-	err := stmt.Query(db, &dest)
+	err := query(stmt, &dest)
 	require.NoError(t, err)
 	require.Equal(t, dest.N1, 20)
 	require.Equal(t, dest.FibN1, 4181)
@@ -455,7 +456,7 @@ FROM cte2;
 	}
 
 	allowUnusedColumns(func() {
-		err := stmt.Query(db, &dest)
+		err := query(stmt, &dest)
 		require.NoError(t, err)
 	})
 
@@ -812,7 +813,7 @@ WHERE not_from_us_or_aus."suppliers.contact_name" != 'John'::text;
 
 	var dest []model.Suppliers
 
-	err := stmt.Query(db, &dest)
+	err := query(stmt, &dest)
 
 	require.NoError(t, err)
 	require.Len(t, dest, 11)
@@ -871,7 +872,7 @@ WHERE orders1."orders.order_id" < $1;
 		Orders2 model.Orders `alias:"orders2.*"`
 	}
 
-	err := stmt.Query(db, &dest)
+	err := query(stmt, &dest)
 	require.NoError(t, err)
 	require.Len(t, dest, 72)
 }

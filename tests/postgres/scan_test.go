@@ -2,11 +2,12 @@ package postgres
 
 import (
 	"context"
+	"testing"
+	"time"
+
 	"github.com/go-jet/jet/v2/internal/utils/ptr"
 	"github.com/lib/pq"
 	"github.com/volatiletech/null/v8"
-	"testing"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -59,7 +60,7 @@ func TestScanToValidDestination(t *testing.T) {
 	t.Run("pointer to empty struct - non strict scan", func(t *testing.T) {
 		allowUnusedColumns(func() {
 			var dest []struct{}
-			err := oneInventoryQuery.Query(db, &dest)
+			err := query(oneInventoryQuery, &dest)
 
 			require.NoError(t, err)
 		})
@@ -67,7 +68,7 @@ func TestScanToValidDestination(t *testing.T) {
 
 	t.Run("pointer to struct", func(t *testing.T) {
 		var dest model.Inventory
-		err := oneInventoryQuery.Query(db, &dest)
+		err := query(oneInventoryQuery, &dest)
 
 		require.NoError(t, err)
 	})
@@ -83,7 +84,7 @@ func TestScanToValidDestination(t *testing.T) {
 	t.Run("pointer to slice", func(t *testing.T) {
 		var dest []model.Inventory
 
-		err := oneInventoryQuery.Query(db, &dest)
+		err := query(oneInventoryQuery, &dest)
 
 		require.NoError(t, err)
 	})
@@ -91,23 +92,23 @@ func TestScanToValidDestination(t *testing.T) {
 	t.Run("pointer to slice of pointer to structs", func(t *testing.T) {
 		var dest []*model.Inventory
 
-		err := oneInventoryQuery.Query(db, &dest)
+		err := query(oneInventoryQuery, &dest)
 
 		require.NoError(t, err)
 	})
 
 	t.Run("pointer to slice of integers", func(t *testing.T) {
 		var dest []int32
-
-		err := Inventory.SELECT(Inventory.InventoryID).Query(db, &dest)
+		stmt := Inventory.SELECT(Inventory.InventoryID)
+		err := query(stmt, &dest)
 		require.NoError(t, err)
 		require.Equal(t, dest[0], int32(1))
 	})
 
 	t.Run("pointer to slice integer pointers", func(t *testing.T) {
 		var dest []*int32
-
-		err := Inventory.SELECT(Inventory.InventoryID).Query(db, &dest)
+		stmt := Inventory.SELECT(Inventory.InventoryID)
+		err := query(stmt, &dest)
 		require.NoError(t, err)
 		require.Equal(t, dest[0], ptr.Of(int32(1)))
 	})
@@ -117,7 +118,8 @@ func TestScanToValidDestination(t *testing.T) {
 			Int64  int64
 			UInt64 uint64
 		}
-		err := SELECT(NULL.AS("int64"), NULL.AS("uint64")).Query(db, &dest)
+		stmt := SELECT(NULL.AS("int64"), NULL.AS("uint64"))
+		err := query(stmt, &dest)
 		require.NoError(t, err)
 		require.Equal(t, dest.Int64, int64(0))
 		require.Equal(t, dest.UInt64, uint64(0))
@@ -125,13 +127,14 @@ func TestScanToValidDestination(t *testing.T) {
 }
 
 func TestScanToStruct(t *testing.T) {
-	query := Inventory.
+	selectStmt := Inventory.
 		SELECT(Inventory.AllColumns).
 		ORDER_BY(Inventory.InventoryID)
 
 	t.Run("one struct", func(t *testing.T) {
 		dest := model.Inventory{}
-		err := query.LIMIT(1).Query(db, &dest)
+		stmt := selectStmt.LIMIT(1)
+		err := query(stmt, &dest)
 
 		require.NoError(t, err)
 		testutils.AssertDeepEqual(t, inventory1, dest)
@@ -139,7 +142,8 @@ func TestScanToStruct(t *testing.T) {
 
 	t.Run("multiple structs, just first one used", func(t *testing.T) {
 		dest := model.Inventory{}
-		err := query.LIMIT(10).Query(db, &dest)
+		stmt := selectStmt.LIMIT(10)
+		err := query(stmt, &dest)
 
 		require.NoError(t, err)
 		testutils.AssertDeepEqual(t, inventory1, dest)
@@ -149,7 +153,8 @@ func TestScanToStruct(t *testing.T) {
 		dest := struct {
 			model.Inventory
 		}{}
-		err := query.LIMIT(1).Query(db, &dest)
+		stmt := selectStmt.LIMIT(1)
+		err := query(stmt, &dest)
 
 		require.NoError(t, err)
 		testutils.AssertDeepEqual(t, inventory1, dest.Inventory)
@@ -159,7 +164,8 @@ func TestScanToStruct(t *testing.T) {
 		dest := struct {
 			*model.Inventory
 		}{}
-		err := query.LIMIT(1).Query(db, &dest)
+		stmt := selectStmt.LIMIT(1)
+		err := query(stmt, &dest)
 
 		require.NoError(t, err)
 		testutils.AssertDeepEqual(t, inventory1, *dest.Inventory)
@@ -170,7 +176,7 @@ func TestScanToStruct(t *testing.T) {
 			Inventory **model.Inventory
 		}{}
 
-		testutils.AssertQueryPanicErr(t, query, db, &dest, "jet: unsupported dest type: Inventory **model.Inventory")
+		testutils.AssertQueryPanicErr(t, selectStmt, db, &dest, "jet: unsupported dest type: Inventory **model.Inventory")
 	})
 
 	t.Run("invalid dest 2", func(t *testing.T) {
@@ -178,7 +184,7 @@ func TestScanToStruct(t *testing.T) {
 			Inventory ***model.Inventory
 		}{}
 
-		testutils.AssertQueryPanicErr(t, query, db, &dest, "jet: unsupported dest type: Inventory ***model.Inventory")
+		testutils.AssertQueryPanicErr(t, selectStmt, db, &dest, "jet: unsupported dest type: Inventory ***model.Inventory")
 	})
 
 	t.Run("custom struct", func(t *testing.T) {
@@ -191,7 +197,7 @@ func TestScanToStruct(t *testing.T) {
 
 		dest := Inventory{}
 
-		err := query.Query(db, &dest)
+		err := query(selectStmt, &dest)
 
 		require.NoError(t, err)
 
@@ -211,7 +217,7 @@ func TestScanToStruct(t *testing.T) {
 
 		dest := Inventory{}
 
-		err := query.Query(db, &dest)
+		err := query(selectStmt, &dest)
 
 		require.NoError(t, err)
 	})
@@ -224,9 +230,13 @@ func TestScanToStruct(t *testing.T) {
 
 		dest := Inventory{}
 
-		err := query.Query(db, &dest)
+		err := query(selectStmt, &dest)
 		require.Error(t, err)
-		require.EqualError(t, err, "jet: can't assign int64('\\x01') to 'InventoryID uuid.UUID': Scan: unable to scan type int64 into UUID")
+		if isPgxDriver() {
+			require.EqualError(t, err, "jet: can't assign int32('\\x01') to 'InventoryID uuid.UUID': Scan: unable to scan type int32 into UUID")
+		} else {
+			require.EqualError(t, err, "jet: can't assign int64('\\x01') to 'InventoryID uuid.UUID': Scan: unable to scan type int64 into UUID")
+		}
 	})
 
 	t.Run("type mismatch base type", func(t *testing.T) {
@@ -236,15 +246,19 @@ func TestScanToStruct(t *testing.T) {
 		}
 
 		dest := []Inventory{}
-
-		err := query.OFFSET(10).Query(db, &dest)
+		stmt := selectStmt.OFFSET(10)
+		err := query(stmt, &dest)
 		require.Error(t, err)
-		require.EqualError(t, err, "jet: can't assign int64('\\x02') to 'FilmID bool': can't assign int64(2) to bool")
+		if isPgxDriver() {
+			require.EqualError(t, err, "jet: can't assign int16('\\x02') to 'FilmID bool': can't assign int16(2) to bool")
+		} else {
+			require.EqualError(t, err, "jet: can't assign int64('\\x02') to 'FilmID bool': can't assign int64(2) to bool")
+		}
 	})
 }
 
 func TestScanToNestedStruct(t *testing.T) {
-	query := Inventory.
+	selectStmt := Inventory.
 		INNER_JOIN(Film, Inventory.FilmID.EQ(Film.FilmID)).
 		INNER_JOIN(Store, Inventory.StoreID.EQ(Store.StoreID)).
 		SELECT(Inventory.AllColumns, Film.AllColumns, Store.AllColumns).
@@ -257,7 +271,7 @@ func TestScanToNestedStruct(t *testing.T) {
 			model.Store
 		}{}
 
-		err := query.Query(db, &dest)
+		err := query(selectStmt, &dest)
 
 		require.NoError(t, err)
 		testutils.AssertDeepEqual(t, dest.Inventory, inventory1)
@@ -272,7 +286,7 @@ func TestScanToNestedStruct(t *testing.T) {
 			*model.Store
 		}{}
 
-		err := query.Query(db, &dest)
+		err := query(selectStmt, &dest)
 
 		require.NoError(t, err)
 		testutils.AssertDeepEqual(t, *dest.Inventory, inventory1)
@@ -288,7 +302,7 @@ func TestScanToNestedStruct(t *testing.T) {
 			model.Store
 		}{}
 
-		err := query.Query(db, &dest)
+		err := query(selectStmt, &dest)
 
 		require.NoError(t, err)
 		testutils.AssertDeepEqual(t, dest.Inventory, inventory1)
@@ -303,7 +317,7 @@ func TestScanToNestedStruct(t *testing.T) {
 			model.Store
 		}{}
 
-		err := query.Query(db, &dest)
+		err := query(selectStmt, &dest)
 
 		require.NoError(t, err)
 		testutils.AssertDeepEqual(t, dest.Inventory, inventory1)
@@ -318,7 +332,7 @@ func TestScanToNestedStruct(t *testing.T) {
 			model.Store
 		}{}
 
-		err := query.Query(db, &dest)
+		err := query(selectStmt, &dest)
 
 		require.NoError(t, err)
 		testutils.AssertDeepEqual(t, dest.Inventory, inventory1)
@@ -326,7 +340,7 @@ func TestScanToNestedStruct(t *testing.T) {
 	})
 
 	t.Run("embedded pointer to selected column", func(t *testing.T) {
-		query := Inventory.
+		selectStmt := Inventory.
 			INNER_JOIN(Film, Inventory.FilmID.EQ(Film.FilmID)).
 			INNER_JOIN(Store, Inventory.StoreID.EQ(Store.StoreID)).
 			SELECT(Inventory.AllColumns, Film.AllColumns, Store.AllColumns, String("").AS("actor.first_name")).
@@ -339,7 +353,7 @@ func TestScanToNestedStruct(t *testing.T) {
 			model.Store
 		}{}
 
-		err := query.Query(db, &dest)
+		err := query(selectStmt, &dest)
 
 		require.NoError(t, err)
 		testutils.AssertDeepEqual(t, dest.Inventory, inventory1)
@@ -356,7 +370,7 @@ func TestScanToNestedStruct(t *testing.T) {
 			model.Store
 		}{}
 
-		err := query.Query(db, &dest)
+		err := query(selectStmt, &dest)
 
 		require.NoError(t, err)
 		testutils.AssertDeepEqual(t, dest.Inventory, inventory1)
@@ -374,7 +388,7 @@ func TestScanToNestedStruct(t *testing.T) {
 			model.Store
 		}{}
 
-		err := query.Query(db, &dest)
+		err := query(selectStmt, &dest)
 
 		require.NoError(t, err)
 		testutils.AssertDeepEqual(t, dest.Inventory, inventory1)
@@ -394,7 +408,7 @@ func TestScanToNestedStruct(t *testing.T) {
 			model.Store
 		}{}
 
-		err := query.Query(db, &dest)
+		err := query(selectStmt, &dest)
 
 		require.NoError(t, err)
 		testutils.AssertDeepEqual(t, dest.Inventory, inventory1)
@@ -415,7 +429,7 @@ func TestScanToNestedStruct(t *testing.T) {
 			model.Store
 		}{}
 
-		err := query.Query(db, &dest)
+		err := query(selectStmt, &dest)
 
 		require.NoError(t, err)
 		testutils.AssertDeepEqual(t, dest.Inventory, inventory1)
@@ -425,7 +439,7 @@ func TestScanToNestedStruct(t *testing.T) {
 	})
 
 	t.Run("embedded structs", func(t *testing.T) {
-		query := Inventory.
+		selectStmt := Inventory.
 			INNER_JOIN(Film, Inventory.FilmID.EQ(Film.FilmID)).
 			INNER_JOIN(Store, Inventory.StoreID.EQ(Store.StoreID)).
 			INNER_JOIN(Language, Film.LanguageID.EQ(Language.LanguageID)).
@@ -452,7 +466,7 @@ func TestScanToNestedStruct(t *testing.T) {
 			Store model.Store
 		}{}
 
-		err := query.Query(db, &dest)
+		err := query(selectStmt, &dest)
 
 		require.NoError(t, err)
 		testutils.AssertDeepEqual(t, dest.Inventory, inventory1)
@@ -469,7 +483,7 @@ func TestScanToNestedStruct(t *testing.T) {
 func TestScanToSlice(t *testing.T) {
 
 	t.Run("slice of structs", func(t *testing.T) {
-		query := Inventory.
+		selectStmt := Inventory.
 			SELECT(Inventory.AllColumns).
 			ORDER_BY(Inventory.InventoryID).
 			LIMIT(10)
@@ -482,7 +496,7 @@ func TestScanToSlice(t *testing.T) {
 		t.Run("slice od inventory", func(t *testing.T) {
 			var dest []model.Inventory
 
-			err := query.Query(db, &dest)
+			err := query(selectStmt, &dest)
 
 			require.NoError(t, err)
 			require.Equal(t, len(dest), 10)
@@ -494,7 +508,7 @@ func TestScanToSlice(t *testing.T) {
 			allowUnusedColumns(func() {
 				var dest []int32
 
-				err := query.Query(db, &dest)
+				err := query(selectStmt, &dest)
 				require.NoError(t, err)
 				testutils.AssertDeepEqual(t, dest, []int32{1, 2, 3, 4, 5, 6, 7, 8, 9, 10})
 			})
@@ -503,7 +517,7 @@ func TestScanToSlice(t *testing.T) {
 		t.Run("slice of int32 strict scan", func(t *testing.T) {
 			var dest []int32
 
-			err := justIDs.Query(db, &dest)
+			err := query(justIDs, &dest)
 			require.NoError(t, err)
 			testutils.AssertDeepEqual(t, dest, []int32{1, 2, 3, 4, 5, 6, 7, 8, 9, 10})
 		})
@@ -511,21 +525,25 @@ func TestScanToSlice(t *testing.T) {
 		t.Run("slice type convertible", func(t *testing.T) {
 			var dest []int
 
-			err := justIDs.Query(db, &dest)
+			err := query(justIDs, &dest)
 			require.NoError(t, err)
 		})
 
 		t.Run("slice type mismatch", func(t *testing.T) {
 			var dest []bool
 
-			err := justIDs.Query(db, &dest)
+			err := query(justIDs, &dest)
 			require.Error(t, err)
-			require.EqualError(t, err, `jet: can't append int64 to []bool slice: can't assign int64(2) to bool`)
+			if isPgxDriver() {
+				require.EqualError(t, err, `jet: can't append int32 to []bool slice: can't assign int32(2) to bool`)
+			} else {
+				require.EqualError(t, err, `jet: can't append int64 to []bool slice: can't assign int64(2) to bool`)
+			}
 		})
 	})
 
 	t.Run("slice of complex structs", func(t *testing.T) {
-		query := SELECT(
+		selectStmt := SELECT(
 			Inventory.AllColumns,
 			Film.AllColumns,
 			Store.AllColumns,
@@ -544,7 +562,7 @@ func TestScanToSlice(t *testing.T) {
 					IDs []int32 `alias:"inventory.inventory_id"`
 				}
 
-				err := query.Query(db, &dest)
+				err := query(selectStmt, &dest)
 
 				require.NoError(t, err)
 				testutils.AssertDeepEqual(t, dest.Film, film1)
@@ -559,7 +577,7 @@ func TestScanToSlice(t *testing.T) {
 					IDs []int32 `alias:"inventory.inventory_id"`
 				}
 
-				err := query.Query(db, &dest)
+				err := query(selectStmt, &dest)
 
 				require.NoError(t, err)
 				require.Equal(t, len(dest), 2)
@@ -577,7 +595,7 @@ func TestScanToSlice(t *testing.T) {
 					IDs []*int32 `alias:"inventory.inventory_id"`
 				}
 
-				err := query.Query(db, &dest)
+				err := query(selectStmt, &dest)
 
 				require.NoError(t, err)
 				require.Equal(t, len(dest), 2)
@@ -596,7 +614,7 @@ func TestScanToSlice(t *testing.T) {
 				model.Store
 			}
 
-			err := query.Query(db, &dest)
+			err := query(selectStmt, &dest)
 
 			require.NoError(t, err)
 			require.Equal(t, len(dest), 10)
@@ -614,7 +632,7 @@ func TestScanToSlice(t *testing.T) {
 				*model.Store
 			}
 
-			err := query.Query(db, &dest)
+			err := query(selectStmt, &dest)
 
 			require.NoError(t, err)
 			require.Equal(t, len(dest), 10)
@@ -634,7 +652,7 @@ func TestScanToSlice(t *testing.T) {
 				}
 			}
 
-			err := query.Query(db, &dest)
+			err := query(selectStmt, &dest)
 
 			require.NoError(t, err)
 			require.Equal(t, len(dest), 10)
@@ -655,7 +673,7 @@ func TestScanToSlice(t *testing.T) {
 				}
 			}
 
-			err := query.Query(db, &dest)
+			err := query(selectStmt, &dest)
 
 			require.NoError(t, err)
 			require.Equal(t, len(dest), 2)
@@ -678,7 +696,7 @@ func TestScanToSlice(t *testing.T) {
 				}
 			}
 
-			err := query.Query(db, &dest)
+			err := query(selectStmt, &dest)
 
 			require.NoError(t, err)
 
@@ -692,7 +710,7 @@ func TestScanToSlice(t *testing.T) {
 	})
 
 	t.Run("slice of complex structs 2", func(t *testing.T) {
-		query := SELECT(Country.AllColumns, City.AllColumns, Address.AllColumns, Customer.AllColumns).
+		selectStmt := SELECT(Country.AllColumns, City.AllColumns, Address.AllColumns, Customer.AllColumns).
 			FROM(Country.
 				INNER_JOIN(City, City.CountryID.EQ(Country.CountryID)).
 				INNER_JOIN(Address, Address.CityID.EQ(City.CityID)).
@@ -715,7 +733,7 @@ func TestScanToSlice(t *testing.T) {
 				}
 			}
 
-			err := query.Query(db, &dest)
+			err := query(selectStmt, &dest)
 
 			require.NoError(t, err)
 			require.Equal(t, len(dest), 108)
@@ -744,7 +762,7 @@ func TestScanToSlice(t *testing.T) {
 				}
 			}
 
-			err := query.Query(db, &dest)
+			err := query(selectStmt, &dest)
 
 			require.NoError(t, err)
 			require.Equal(t, len(dest), 108)
@@ -774,26 +792,26 @@ func TestScanToSlice(t *testing.T) {
 }
 
 func TestStructScanErrNoRows(t *testing.T) {
-	query := SELECT(Customer.AllColumns).
+	selectStmt := SELECT(Customer.AllColumns).
 		FROM(Customer).
 		WHERE(Customer.CustomerID.EQ(Int(-1)))
 
 	customer := model.Customer{}
 
-	err := query.Query(db, &customer)
+	err := query(selectStmt, &customer)
 
 	require.Error(t, err, qrm.ErrNoRows.Error())
 }
 
 func TestStructScanAllNull(t *testing.T) {
-	query := SELECT(NULL.AS("null1"), NULL.AS("null2"))
+	selectStmt := SELECT(NULL.AS("null1"), NULL.AS("null2"))
 
 	dest := struct {
 		Null1 *int
 		Null2 *int
 	}{}
 
-	err := query.Query(db, &dest)
+	err := query(selectStmt, &dest)
 
 	require.NoError(t, err)
 	testutils.AssertDeepEqual(t, dest, struct {
@@ -852,7 +870,7 @@ func TestScanNullColumn(t *testing.T) {
 
 	var dest []model.Address
 
-	err := stmt.Query(db, &dest)
+	err := query(stmt, &dest)
 	require.NoError(t, err)
 	testutils.AssertJSON(t, dest, `
 [
@@ -972,7 +990,7 @@ func TestScanNumericToFloat(t *testing.T) {
 	)
 
 	var number Number
-	err := stmt.Query(db, &number)
+	err := query(stmt, &number)
 	require.NoError(t, err)
 	require.Equal(t, number.Float32, float32(1.234568e+09))
 	require.Equal(t, number.Float64, float64(1.234567890111e+09))
@@ -984,9 +1002,10 @@ func TestScanNumericToIntegerError(t *testing.T) {
 		Integer int32
 	}
 
-	err := SELECT(
+	stmt := SELECT(
 		CAST(Decimal("1234567890.111")).AS_NUMERIC().AS("integer"),
-	).Query(db, &dest)
+	)
+	err := query(stmt, &dest)
 
 	require.Error(t, err)
 
@@ -1034,11 +1053,11 @@ func TestScanIntoCustomBaseTypes(t *testing.T) {
 	).LIMIT(3)
 
 	var myFilms []film
-	err := stmt.Query(db, &myFilms)
+	err := query(stmt, &myFilms)
 	require.NoError(t, err)
 
 	var films []model.Film
-	err = stmt.Query(db, &films)
+	err = query(stmt, &films)
 	require.NoError(t, err)
 
 	require.Equal(t, testutils.ToJSON(films), testutils.ToJSON(myFilms))
@@ -1143,13 +1162,13 @@ func TestStrictScan(t *testing.T) {
 	var dest []Actor
 
 	require.PanicsWithValue(t, "jet: columns never used: 'actor.last_name', 'actor.last_update'", func() {
-		err := stmt.Query(db, &dest)
+		err := query(stmt, &dest)
 		require.NoError(t, err)
 	})
 
 	var dest2 []model.Actor
 
-	err := stmt.Query(db, &dest2)
+	err := query(stmt, &dest2)
 	require.NoError(t, err)
 
 	t.Run("using_rows", func(t *testing.T) {

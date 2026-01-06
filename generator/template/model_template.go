@@ -2,11 +2,12 @@ package template
 
 import (
 	"fmt"
-	"github.com/lib/pq"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"time"
+
+	"github.com/lib/pq"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgtype"
@@ -251,8 +252,12 @@ func getType(columnMetadata metadata.Column) Type {
 		var importPath string
 
 		if columnMetadata.DataType.IsArray() {
-			userDefinedType = "pq.StringArray"
-			importPath = "github.com/lib/pq"
+			if columnMetadata.DataType.UsePgx {
+				userDefinedType = "[]string"
+			} else {
+				userDefinedType = "pq.StringArray"
+				importPath = "github.com/lib/pq"
+			}
 		}
 
 		if columnMetadata.IsNullable {
@@ -296,6 +301,25 @@ func getGoType(column metadata.Column) interface{} {
 func toGoArrayType(elemType any, column metadata.Column) any {
 	if column.DataType.Dimensions > 1 {
 		return "" // unsupported multidimensional arrays
+	}
+
+	if column.DataType.UsePgx {
+		switch elemType.(type) {
+		case bool:
+			return []bool{}
+		case int32:
+			return []int32{}
+		case int64:
+			return []int64{}
+		case float32:
+			return []float32{}
+		case float64:
+			return []float64{}
+		case []byte:
+			return []byte{}
+		default:
+			return []string{}
+		}
 	}
 
 	switch elemType.(type) {

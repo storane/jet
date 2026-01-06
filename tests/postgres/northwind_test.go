@@ -1,13 +1,14 @@
 package postgres
 
 import (
+	"testing"
+
 	"github.com/bytedance/sonic"
 	"github.com/go-jet/jet/v2/internal/testutils"
 	. "github.com/go-jet/jet/v2/postgres"
 	"github.com/go-jet/jet/v2/tests/.gentestdata/jetdb/northwind/model"
 	. "github.com/go-jet/jet/v2/tests/.gentestdata/jetdb/northwind/table"
 	"github.com/stretchr/testify/require"
-	"testing"
 )
 
 type Dest []struct {
@@ -93,7 +94,7 @@ func testNorthwindJoinEverything(t require.TestingT) {
 
 	var dest Dest
 
-	err := stmt.Query(db, &dest)
+	err := query(stmt, &dest)
 	require.NoError(t, err)
 
 	//testutils.SaveJSONFile(dest, "./testdata/results/postgres/northwind-all.json")
@@ -266,7 +267,7 @@ LIMIT 3;
 
 	var dest []model.Customers
 
-	err := stmt.Query(db, &dest)
+	err := query(stmt, &dest)
 	require.NoError(t, err)
 
 	testutils.AssertJSON(t, dest, `

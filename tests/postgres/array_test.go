@@ -1,6 +1,9 @@
 package postgres
 
 import (
+	"testing"
+	"time"
+
 	"github.com/go-jet/jet/v2/internal/testutils"
 	"github.com/go-jet/jet/v2/internal/utils/ptr"
 	. "github.com/go-jet/jet/v2/postgres"
@@ -11,8 +14,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/lib/pq"
 	"github.com/stretchr/testify/require"
-	"testing"
-	"time"
 )
 
 func TestArraySelect(t *testing.T) {
@@ -49,7 +50,7 @@ FROM test_sample.sample_arrays;
 
 	var dest []model.SampleArrays
 
-	err := stmt.Query(db, &dest)
+	err := query(stmt, &dest)
 
 	require.NoError(t, err)
 	require.Len(t, dest, 1)
@@ -77,7 +78,7 @@ func TestArrayOperations(t *testing.T) {
 
 	timestampz := Timestampz(1950, 2, 3, 10, 30, 40, 0, "UTC")
 
-	query := SELECT(
+	stmt := SELECT(
 		// array constructors
 		boolArray.AS("bool_array"),
 		int32Array.AS("int32_array"),
@@ -142,7 +143,7 @@ func TestArrayOperations(t *testing.T) {
 		SampleArrays.BoolArray.CONTAINS(BoolArray(true)),
 	)
 
-	testutils.AssertStatementSql(t, query, `
+	testutils.AssertStatementSql(t, stmt, `
 SELECT $1::boolean[] AS "bool_array",
      $2::integer[] AS "int32_array",
      $3::bigint[] AS "int64_array",
@@ -239,7 +240,7 @@ WHERE sample_arrays.bool_array @> $47::boolean[];
 		Trim         pq.StringArray
 	}
 
-	err := query.Query(db, &dest)
+	err := query(stmt, &dest)
 	require.NoError(t, err)
 
 	testutils.AssertJSON(t, dest, `
@@ -369,7 +370,7 @@ WHERE sample_arrays.bool_array @> $47::boolean[];
 	"Trim": null
 }
 `)
-	requireLogged(t, query)
+	requireLogged(t, stmt)
 }
 
 func TestArraySelectColumnsFromSubQuery(t *testing.T) {
@@ -446,7 +447,7 @@ FROM (
 		Int64Array pq.Int64Array
 	}
 
-	err := stmt.Query(db, &dest)
+	err := query(stmt, &dest)
 
 	require.NoError(t, err)
 	testutils.AssertDeepEqual(t, dest.SampleArrays, sampleArrayRow0)

@@ -6,14 +6,18 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"github.com/go-jet/jet/v2/generator/mysql"
-	"github.com/go-jet/jet/v2/generator/postgres"
-	"github.com/go-jet/jet/v2/generator/sqlite"
-	"github.com/go-jet/jet/v2/internal/utils/errfmt"
-	"github.com/go-jet/jet/v2/tests/internal/utils/repo"
 	"os"
 	"os/exec"
 	"strings"
+
+	"github.com/go-jet/jet/v2/generator/metadata"
+	"github.com/go-jet/jet/v2/generator/mysql"
+	"github.com/go-jet/jet/v2/generator/postgres"
+	"github.com/go-jet/jet/v2/generator/sqlite"
+	"github.com/go-jet/jet/v2/generator/template"
+	"github.com/go-jet/jet/v2/internal/utils/errfmt"
+	postgres2 "github.com/go-jet/jet/v2/postgres"
+	"github.com/go-jet/jet/v2/tests/internal/utils/repo"
 
 	"github.com/go-jet/jet/v2/tests/dbconfig"
 	_ "github.com/go-sql-driver/mysql"
@@ -44,9 +48,17 @@ func main() {
 
 	switch strings.ToLower(testSuite) {
 	case Postgres:
-		err = initPostgresDB(Postgres, dbconfig.PostgresConnectString)
+		err = initPostgresDB(Postgres, dbconfig.PostgresConnectString, false)
+		if err != nil {
+			break
+		}
+		err = initPostgresDB(Postgres, dbconfig.PostgresConnectString, true)
 	case Cockroach:
-		err = initPostgresDB(Cockroach, dbconfig.CockroachConnectString)
+		err = initPostgresDB(Cockroach, dbconfig.CockroachConnectString, false)
+		if err != nil {
+			break
+		}
+		err = initPostgresDB(Cockroach, dbconfig.CockroachConnectString, true)
 	case MySql:
 		err = initMySQLDB(false)
 	case MariaDB:
@@ -54,11 +66,19 @@ func main() {
 	case Sqlite:
 		err = initSQLiteDB()
 	case "all":
-		err = initPostgresDB(Cockroach, dbconfig.CockroachConnectString)
+		err = initPostgresDB(Cockroach, dbconfig.CockroachConnectString, false)
 		if err != nil {
 			break
 		}
-		err = initPostgresDB(Postgres, dbconfig.PostgresConnectString)
+		err = initPostgresDB(Cockroach, dbconfig.CockroachConnectString, true)
+		if err != nil {
+			break
+		}
+		err = initPostgresDB(Postgres, dbconfig.PostgresConnectString, false)
+		if err != nil {
+			break
+		}
+		err = initPostgresDB(Postgres, dbconfig.PostgresConnectString, true)
 		if err != nil {
 			break
 		}
@@ -151,7 +171,7 @@ func initMySQLDB(isMariaDB bool) error {
 	return nil
 }
 
-func initPostgresDB(dbType string, connectionString string) error {
+func initPostgresDB(dbType string, connectionString string, usePgx bool) error {
 	db, err := sql.Open("postgres", connectionString)
 	if err != nil {
 		return fmt.Errorf("failed to open '%s' db connection '%s': %w", dbType, connectionString, err)
@@ -177,7 +197,39 @@ func initPostgresDB(dbType string, connectionString string) error {
 			return fmt.Errorf("failed to execute sql file: %w", err)
 		}
 
-		err = postgres.GenerateDSN(connectionString, schemaName, "./.gentestdata")
+		templates := []template.Template{}
+		dir := "./.gentestdata"
+		if false {
+			templates = append(templates,
+				template.Default(postgres2.Dialect).
+					UseSchema(func(schemaMetaData metadata.Schema) template.Schema {
+						return template.DefaultSchema(schemaMetaData).UseModel(
+							template.DefaultModel().
+								UseTable(func(tableMetaData metadata.Table) template.TableModel {
+									return template.DefaultTableModel(tableMetaData).
+										UseField(func(column metadata.Column) template.TableModelField {
+											defaultTableModelField := template.DefaultTableModelField(
+												column,
+											)
+											if column.DataType.IsArray() {
+											}
+											switch column.DataType.Name {
+											case "condition":
+
+											}
+											if column.DataType.Name == "jsonb" {
+												defaultTableModelField.Type = template.NewType([]byte{})
+											}
+											return defaultTableModelField
+										})
+								}),
+						)
+					}),
+			)
+			dir = dir + "/pgx"
+		}
+
+		err = postgres.GenerateDSN(connectionString, schemaName, dir, templates...)
 		if err != nil {
 			return fmt.Errorf("failed to generate jet types: %w", err)
 		}

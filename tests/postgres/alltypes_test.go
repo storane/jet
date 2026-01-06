@@ -2,14 +2,16 @@ package postgres
 
 import (
 	"encoding/base64"
+	"math"
+
 	"github.com/go-jet/jet/v2/internal/utils/ptr"
 	"github.com/stretchr/testify/assert"
-	"math"
+
+	"testing"
+	"time"
 
 	"github.com/go-jet/jet/v2/qrm"
 	"github.com/lib/pq"
-	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -192,7 +194,7 @@ func TestMaterializedViewAllTypes(t *testing.T) {
 	type AllTypesMaterializedView model.AllTypes
 	var dest []AllTypesMaterializedView
 
-	err := stmt.Query(db, &dest)
+	err := query(stmt, &dest)
 
 	require.NoError(t, err)
 	testutils.AssertDeepEqual(t, dest[0], AllTypesMaterializedView(allTypesRow0))
@@ -244,11 +246,11 @@ func TestAllTypesInsertQuery(t *testing.T) {
 func TestUUIDType(t *testing.T) {
 	id := uuid.MustParse("a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11")
 
-	query := AllTypes.
+	stmt := AllTypes.
 		SELECT(AllTypes.UUID, AllTypes.UUIDPtr).
 		WHERE(AllTypes.UUID.EQ(UUID(id)))
 
-	testutils.AssertDebugStatementSql(t, query, `
+	testutils.AssertDebugStatementSql(t, stmt, `
 SELECT all_types.uuid AS "all_types.uuid",
      all_types.uuid_ptr AS "all_types.uuid_ptr"
 FROM test_sample.all_types
@@ -257,11 +259,11 @@ WHERE all_types.uuid = 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11'::uuid;
 
 	result := model.AllTypes{}
 
-	err := query.Query(db, &result)
+	err := query(stmt, &result)
 	require.NoError(t, err)
 	require.Equal(t, result.UUID, uuid.MustParse("a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11"))
 	testutils.AssertDeepEqual(t, result.UUIDPtr, testutils.UUIDPtr("a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11"))
-	requireLogged(t, query)
+	requireLogged(t, stmt)
 }
 
 func TestByteaInsert(t *testing.T) {
@@ -460,14 +462,14 @@ LIMIT 2;
 `)
 
 	var dest []model.AllTypes
-	err := mainQuery.Query(db, &dest)
+	err := query(mainQuery, &dest)
 
 	require.NoError(t, err)
 	require.Equal(t, len(dest), 2)
 }
 
 func TestExpressionOperators(t *testing.T) {
-	query := AllTypes.SELECT(
+	stmt := AllTypes.SELECT(
 		AllTypes.Integer.IS_NULL().AS("result.is_null"),
 		AllTypes.DatePtr.IS_NOT_NULL().AS("result.is_not_null"),
 		AllTypes.SmallIntPtr.IN(Int8(11), Int8(22)).AS("result.in"),
@@ -482,7 +484,7 @@ func TestExpressionOperators(t *testing.T) {
 		AllTypes.SmallIntPtr.NOT_IN(AllTypes.SELECT(AllTypes.Integer)).AS("result.not_in_select"),
 	).LIMIT(2)
 
-	testutils.AssertStatementSql(t, query, `
+	testutils.AssertStatementSql(t, stmt, `
 SELECT all_types.integer IS NULL AS "result.is_null",
      all_types.date_ptr IS NOT NULL AS "result.is_not_null",
      (all_types.small_int_ptr IN ($1::smallint, $2::smallint)) AS "result.in",
@@ -506,7 +508,7 @@ LIMIT $11;
 		common.ExpressionTestResult `alias:"result.*"`
 	}
 
-	err := query.Query(db, &dest)
+	err := query(stmt, &dest)
 
 	require.NoError(t, err)
 	testutils.AssertJSON(t, dest, `
@@ -540,7 +542,7 @@ LIMIT $11;
 func TestExpressionCast(t *testing.T) {
 	skipForPgxDriver(t) // pgx driver bug 'cannot convert 151 to Text'
 
-	query := AllTypes.SELECT(
+	stmt := AllTypes.SELECT(
 		CAST(Int(151)).AS_CHAR(12).AS("char12"),
 		CAST(String("TRUE")).AS_BOOL(),
 		CAST(String("111")).AS_SMALLINT(),
@@ -588,7 +590,7 @@ func TestExpressionCast(t *testing.T) {
 
 	allowUnusedColumns(func() {
 		var dest []struct{}
-		err := query.Query(db, &dest)
+		err := query(stmt, &dest)
 		require.NoError(t, err)
 	})
 
@@ -598,7 +600,7 @@ func TestStringOperators(t *testing.T) {
 	skipForCockroachDB(t) // some string functions are still unimplemented
 	skipForPgxDriver(t)   // pgx driver bug 'cannot convert 11 to Text'
 
-	query := AllTypes.SELECT(
+	stmt := AllTypes.SELECT(
 		AllTypes.Text.EQ(AllTypes.Char),
 		AllTypes.Text.EQ(Text("Text")),
 		AllTypes.Text.NOT_EQ(AllTypes.VarCharPtr),
@@ -672,7 +674,7 @@ func TestStringOperators(t *testing.T) {
 
 	allowUnusedColumns(func() {
 		var dest []struct{}
-		err := query.Query(db, &dest)
+		err := query(stmt, &dest)
 		require.NoError(t, err)
 	})
 }
@@ -792,7 +794,7 @@ FROM test_sample.all_types;
 
 	allowUnusedColumns(func() {
 		var dest []struct{}
-		err := stmt.Query(db, &dest)
+		err := query(stmt, &dest)
 
 		require.NoError(t, err)
 	})
@@ -832,7 +834,7 @@ SELECT '\x0b16212c37'::bytea AS "test_dest.non_printable",
 
 	var dest testDest
 
-	err := stmt.Query(db, &dest)
+	err := query(stmt, &dest)
 
 	require.NoError(t, err)
 	require.Equal(t, dest.NonPrintable, nonPrintable)
@@ -873,7 +875,7 @@ FROM (
 }
 
 func TestBoolOperators(t *testing.T) {
-	query := AllTypes.SELECT(
+	stmt := AllTypes.SELECT(
 		AllTypes.Boolean.EQ(AllTypes.BooleanPtr).AS("EQ1"),
 		AllTypes.Boolean.EQ(Bool(true)).AS("EQ2"),
 		AllTypes.Boolean.NOT_EQ(AllTypes.BooleanPtr).AS("NEq1"),
@@ -895,7 +897,7 @@ func TestBoolOperators(t *testing.T) {
 
 	//fmt.Println(query.Sql())
 
-	testutils.AssertStatementSql(t, query, `
+	testutils.AssertStatementSql(t, stmt, `
 SELECT (all_types.boolean = all_types.boolean_ptr) AS "EQ1",
      (all_types.boolean = $1::boolean) AS "EQ2",
      (all_types.boolean != all_types.boolean_ptr) AS "NEq1",
@@ -936,7 +938,7 @@ LIMIT $5;
 		Complex2 *bool
 	}
 
-	err := query.Query(db, &dest)
+	err := query(stmt, &dest)
 
 	require.NoError(t, err)
 
@@ -946,7 +948,7 @@ LIMIT $5;
 func TestFloatOperators(t *testing.T) {
 	skipForCockroachDB(t) // some functions are still unimplemented
 
-	query := AllTypes.SELECT(
+	stmt := AllTypes.SELECT(
 		AllTypes.Numeric.EQ(AllTypes.Numeric).AS("eq1"),
 		AllTypes.Decimal.EQ(Float(12.22)).AS("eq2"),
 		AllTypes.Real.EQ(Float(12.12)).AS("eq3"),
@@ -992,7 +994,7 @@ func TestFloatOperators(t *testing.T) {
 
 	//fmt.Println(query.Sql())
 
-	testutils.AssertStatementSql(t, query, `
+	testutils.AssertStatementSql(t, stmt, `
 SELECT (all_types.numeric = all_types.numeric) AS "eq1",
      (all_types.decimal = $1) AS "eq2",
      (all_types.real = $2) AS "eq3",
@@ -1038,7 +1040,7 @@ LIMIT $38;
 		common.FloatExpressionTestResult `alias:"."`
 	}
 
-	err := query.Query(db, &dest)
+	err := query(stmt, &dest)
 
 	require.NoError(t, err)
 
@@ -1063,7 +1065,7 @@ func TestUInt64Overflow(t *testing.T) {
 func TestIntegerOperators(t *testing.T) {
 	skipForCockroachDB(t) // some functions are still unimplemented
 
-	query := AllTypes.SELECT(
+	stmt := AllTypes.SELECT(
 		AllTypes.BigInt,
 		AllTypes.BigIntPtr,
 		AllTypes.SmallInt,
@@ -1124,7 +1126,7 @@ func TestIntegerOperators(t *testing.T) {
 
 	// fmt.Println(query.Sql())
 
-	testutils.AssertStatementSql(t, query, `
+	testutils.AssertStatementSql(t, stmt, `
 SELECT all_types.big_int AS "all_types.big_int",
      all_types.big_int_ptr AS "all_types.big_int_ptr",
      all_types.small_int AS "all_types.small_int",
@@ -1183,7 +1185,7 @@ LIMIT $27;
 	}
 
 	allowUnusedColumns(func() {
-		err := query.Query(db, &dest)
+		err := query(stmt, &dest)
 
 		require.NoError(t, err)
 	})
@@ -1196,7 +1198,7 @@ LIMIT $27;
 func TestTimeExpression(t *testing.T) {
 	skipForCockroachDB(t)
 
-	query := AllTypes.SELECT(
+	stmt := AllTypes.SELECT(
 		AllTypes.Time.EQ(AllTypes.Time),
 		AllTypes.Time.EQ(Time(23, 6, 6, 1)),
 		AllTypes.Timez.EQ(AllTypes.TimezPtr),
@@ -1272,7 +1274,7 @@ func TestTimeExpression(t *testing.T) {
 	var dest []struct{}
 
 	allowUnusedColumns(func() {
-		err := query.Query(db, &dest)
+		err := query(stmt, &dest)
 
 		require.NoError(t, err)
 	})
@@ -1381,7 +1383,7 @@ SELECT $1::time without time zone AS "time",
 		} `json_column:"json"`
 	}
 
-	err = stmt.Query(db, &dest)
+	err = query(stmt, &dest)
 	require.NoError(t, err)
 
 	ensureTimezEqual(t, timeT.Add(2*time.Hour), dest.TimeExpression, loc)
@@ -1617,7 +1619,7 @@ FROM test_sample.all_types;
 `)
 
 	allowUnusedColumns(func() {
-		err := stmt.Query(db, &struct{}{})
+		err := query(stmt, &struct{}{})
 		require.NoError(t, err)
 	})
 
@@ -1681,7 +1683,7 @@ FROM test_sample.all_types;
 `)
 
 	allowUnusedColumns(func() {
-		err := stmt.Query(db, &struct{}{})
+		err := query(stmt, &struct{}{})
 		require.NoError(t, err)
 	})
 }
@@ -1723,7 +1725,7 @@ SELECT ROW($1::integer, $2::real, $3::text) AS "row",
 `)
 
 	allowUnusedColumns(func() {
-		err := stmt.Query(db, &struct{}{})
+		err := query(stmt, &struct{}{})
 		require.NoError(t, err)
 	})
 }
@@ -1791,7 +1793,7 @@ FROM (
 
 	var dest []model.AllTypes
 
-	err := stmt.Query(db, &dest)
+	err := query(stmt, &dest)
 	require.NoError(t, err)
 
 	t.Run("using SELECT_JSON", func(t *testing.T) {
@@ -2060,7 +2062,7 @@ FROM`
 
 			AliasedColumn []byte
 		}
-		err := stmt1.Query(db, &dest1)
+		err := query(stmt1, &dest1)
 		require.NoError(t, err)
 		require.Equal(t, len(dest1), 2)
 		require.Equal(t, dest1[0].Boolean, allTypesRow0.Boolean)
@@ -2086,7 +2088,7 @@ FROM`
 
 			AliasedColumn []byte
 		}
-		err = stmt2.Query(db, &dest2)
+		err = query(stmt2, &dest2)
 
 		require.NoError(t, err)
 		testutils.AssertDeepEqual(t, dest1, dest2)
@@ -2100,7 +2102,7 @@ func TestTimeLiterals(t *testing.T) {
 
 	var timeT = time.Date(2009, 11, 17, 20, 34, 58, 651387237, loc)
 
-	query := SELECT(
+	stmt := SELECT(
 		DateT(timeT).AS("date"),
 		TimeT(timeT).AS("time"),
 		TimezT(timeT).AS("timez"),
@@ -2109,7 +2111,7 @@ func TestTimeLiterals(t *testing.T) {
 	).FROM(AllTypes).
 		LIMIT(1)
 
-	testutils.AssertStatementSql(t, query, `
+	testutils.AssertStatementSql(t, stmt, `
 SELECT $1::date AS "date",
      $2::time without time zone AS "time",
      $3::time with time zone AS "timez",
@@ -2127,7 +2129,7 @@ LIMIT $6;
 		Timestampz time.Time
 	}
 
-	err = query.Query(db, &dest)
+	err = query(stmt, &dest)
 
 	require.NoError(t, err)
 
@@ -2149,7 +2151,7 @@ LIMIT $6;
 	"Timestampz": "2009-11-17T19:34:58.651387Z"
 }
 `)
-	requireLogged(t, query)
+	requireLogged(t, stmt)
 }
 
 func TestJsonLiteral(t *testing.T) {
@@ -2359,7 +2361,7 @@ ORDER BY components.id, vulnerabilities.id, children.id, children_vulnerabilitie
 		}
 	}
 
-	err := stmt.Query(db, &dest)
+	err := query(stmt, &dest)
 	require.NoError(t, err)
 
 	testutils.AssertJSON(t, dest, `
